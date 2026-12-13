@@ -1,16 +1,25 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { apiFetch, setAccessToken, performRefresh } from './api';
+import {
+  apiFetch,
+  setAccessToken,
+  getAccessToken,
+  performRefresh,
+  setStoredRefreshToken,
+  getStoredRefreshToken,
+  clearStoredSessionTokens,
+  getRememberMePreference
+} from './api';
 import { UserProfile, LoginPayload, RegisterPayload } from '@gremio-estelar/shared';
 import { useToast } from './ToastContext';
 
 interface AuthContextType {
   user: UserProfile | null;
   isLoading: boolean;
-  login: (data: LoginPayload) => Promise<void>;
-  googleLogin: (credential: string, ref?: string) => Promise<void>;
-  register: (data: RegisterPayload & { ref?: string }) => Promise<void>;
+  login: (data: LoginPayload & { rememberMe?: boolean }) => Promise<void>;
+  googleLogin: (credential: string, ref?: string, rememberMe?: boolean) => Promise<void>;
+  register: (data: RegisterPayload & { ref?: string; rememberMe?: boolean }) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -29,12 +38,17 @@ function getCachedUser(): UserProfile | null {
   }
 }
 
-function setCachedUser(user: UserProfile | null) {
+function setCachedUser(user: UserProfile | null, rememberMe = getRememberMePreference()) {
   if (typeof window === 'undefined') return;
   try {
     if (user) {
-      localStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(user));
-      sessionStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(user));
+      const serialized = JSON.stringify(user);
+      sessionStorage.setItem(SESSION_CACHE_KEY, serialized);
+      if (rememberMe) {
+        localStorage.setItem(SESSION_CACHE_KEY, serialized);
+      } else {
+        localStorage.removeItem(SESSION_CACHE_KEY);
+      }
     } else {
       localStorage.removeItem(SESSION_CACHE_KEY);
       sessionStorage.removeItem(SESSION_CACHE_KEY);
@@ -44,25 +58,11 @@ function setCachedUser(user: UserProfile | null) {
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { showToast } = useToast();
-  // Restore cached user optimistically so we never flash a blank / landing
-  // state when the component remounts after a client-side navigation.
-  //
-  // ⚠️ CONVENCIÓN DE HIDRATACIÓN: este cache se lee durante el PRIMER render
-  // del cliente (hidratación), pero en el SSR siempre es null (sin window).
-  // Por eso, CUALQUIER componente que ramifique su render por `user` DEBE:
-  //   - estar envuelto en <ClientOnly>, o
-  //   - comprobar `isLoading` antes de usar `user` (p. ej. `!isLoading && !!user`)
-  // De lo contrario produce mismatches de hidratación (React #418/#425/#423).
-  // Ver Footer.tsx (arreglado) como referencia del patrón correcto.
-  // IMPORTANTE (fix hidratación): NO leer el cache aquí. Si `user` se
-  // inicializa desde localStorage en el primer render del cliente, difiere
-  // del SSR (donde no hay window y user=null) y CUALQUIER componente que
-  // ramifique por `user` falla la hidratación (React #418/#425/#423).
-  // El cache se restaura en el primer useEffect, justo después de hidratar.
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const initialCheckDone = useRef(false);
   const isRefreshing = useRef(false);
+  const lastRefreshAtRef = useRef<number>(0);
 
   // ─── Backend auth refresh ──────────────────────────────────────────
   const refreshAuth = useCallback(async (): Promise<boolean> => {
@@ -72,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { accessToken, rejected } = await performRefresh();
 
       if (accessToken) {
+        lastRefreshAtRef.current = Date.now();
         try {
           const profile = await apiFetch('/users/me');
           if (profile?.id) {
@@ -85,11 +86,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setCachedUser(profile);
           }
         } catch (err) {
-          // El access token recién renovado también fue rechazado (usuario
-          // baneado/borrado, secreto rotado): la sesión está muerta → limpiar.
-          // Un fallo transitorio (red/cold start) conserva el user cacheado.
           if (err instanceof Error && err.message === 'Session expired') {
             setAccessToken(null);
+            clearStoredSessionTokens();
             setUser(null);
             setCachedUser(null);
             return false;
@@ -101,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (rejected) {
         // El servidor rechazó explícitamente el refresh token → sesión muerta.
         setAccessToken(null);
+        clearStoredSessionTokens();
         setUser(null);
         setCachedUser(null);
         return false;
@@ -122,13 +122,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (initialCheckDone.current) return;
     initialCheckDone.current = true;
 
+    // ── Capturar refresh token desde fragmento URL (#rt=...&rm=...) en OAuth Discord ──
+    try {
+      if (window.location.hash && window.location.hash.includes('rt=')) {
+        const hashParams = new URLSearchParams(window.location.hash.slice(1));
+        const rt = hashParams.get('rt');
+        const rm = hashParams.get('rm');
+        if (rt) {
+          setStoredRefreshToken(rt, rm !== '0');
+          hashParams.delete('rt');
+          hashParams.delete('rm');
+          const remaining = hashParams.toString();
+          const cleanUrl = `${window.location.pathname}${window.location.search}${remaining ? `#${remaining}` : ''}`;
+          window.history.replaceState(null, '', cleanUrl);
+        }
+      }
+    } catch {
+      /* ignore URL hash parsing issues */
+    }
+
     // ── 1. Handle 401 interceptor from api.ts  ─────────────────────────
-    // Se registra ANTES de lanzar loadUser: si el refresh de abajo es rechazado
-    // explícitamente, el evento 'auth:unauthorized' ya tiene quién lo escuche
-    // y limpia la sesión.
     const handleUnauthorized = () => {
       isRefreshing.current = false;
       setAccessToken(null);
+      clearStoredSessionTokens();
       setUser(null);
       setCachedUser(null);
     };
@@ -149,11 +166,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('user-refetched', handleRefetchUser);
 
     // ── 2. Render inmediato ────────────────────────────────────────────
-    // Restaurar el user cacheado y DESBLOQUEAR el render de inmediato. Antes,
-    // `isLoading` seguía en true hasta completar refresh + /users/me (~2 round
-    // trips; con cold starts del backend, decenas de segundos) y la página
-    // entera (spinner del home) esperaba. Ahora el UI pinta al instante con el
-    // cache y la validación de sesión ocurre en segundo plano (loadUser).
     const cached = getCachedUser();
     if (cached) setUser(cached);
     setIsLoading(false);
@@ -161,9 +173,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const loadUser = async () => {
       const ok = await refreshAuth();
       if (!ok) {
-        // refreshAuth ya limpió el estado ante rechazo explícito; esto es
-        // solo red de seguridad.
         setAccessToken(null);
+        clearStoredSessionTokens();
         setUser(null);
         setCachedUser(null);
       }
@@ -172,23 +183,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     loadUser();
 
-    // ── 2. BFCache — browser back/forward cache  ───────────────────────
-    // When the user navigates away and comes back via the browser's
-    // back/forward cache, React components are NOT re-mounted so the
-    // initial useEffect (above) never re-runs. We must re-validate the
-    // session manually here. If the refresh token cookie is still valid,
-    // the user keeps their session; otherwise we clear state gracefully.
-    //
-    // IMPORTANT: We set isLoading=true FIRST so that components show a
-    // loading/skeleton state instead of immediately redirecting to login.
-    // Without this, the old user state is briefly shown, then the user
-    // is kicked to login when refreshAuth() fails.
+    // ── 3. Proactive keep-alive refresh (cada 45 min y al volver a la pestaña) ──
+    const keepAliveInterval = setInterval(() => {
+      if (getCachedUser() || getStoredRefreshToken()) {
+        refreshAuth();
+      }
+    }, 45 * 60 * 1000);
+
+    const handleResumeRefresh = () => {
+      if (document.visibilityState === 'visible' && (getCachedUser() || getStoredRefreshToken())) {
+        const elapsed = Date.now() - lastRefreshAtRef.current;
+        if (!getAccessToken() || elapsed > 10 * 60 * 1000) {
+          refreshAuth();
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleResumeRefresh);
+    window.addEventListener('online', handleResumeRefresh);
+
+    // ── 4. Sincronización de cierre de sesión entre pestañas ──────────
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === SESSION_CACHE_KEY && e.newValue === null) {
+        setAccessToken(null);
+        setUser(null);
+      }
+    };
+    window.addEventListener('storage', handleStorageSync);
+
+    // ── 5. BFCache — browser back/forward cache ───────────────────────
     const handlePageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
         setIsLoading(true);
         refreshAuth().then(ok => {
           if (!ok) {
             setAccessToken(null);
+            clearStoredSessionTokens();
             setUser(null);
             setCachedUser(null);
           }
@@ -199,51 +228,74 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('pageshow', handlePageShow);
 
     return () => {
+      clearInterval(keepAliveInterval);
       window.removeEventListener('auth:unauthorized', handleUnauthorized);
       window.removeEventListener('stardust-updated', handleRefetchUser);
       window.removeEventListener('stardust:updated', handleRefetchUser);
       window.removeEventListener('user-refetched', handleRefetchUser);
+      document.removeEventListener('visibilitychange', handleResumeRefresh);
+      window.removeEventListener('online', handleResumeRefresh);
+      window.removeEventListener('storage', handleStorageSync);
       window.removeEventListener('pageshow', handlePageShow);
     };
   }, [refreshAuth]);
 
   // ─── Helpers ────────────────────────────────────────────────────────
-  const setUserAndCache = useCallback((newUser: UserProfile | null) => {
+  const setUserAndCache = useCallback((newUser: UserProfile | null, rememberMe = getRememberMePreference()) => {
     setUser(newUser);
-    setCachedUser(newUser);
+    setCachedUser(newUser, rememberMe);
   }, []);
 
-  const login = async (data: LoginPayload) => {
+  const login = async (data: LoginPayload & { rememberMe?: boolean }) => {
+    const rememberMe = data.rememberMe !== false;
     const res = await apiFetch('/auth/login', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify({ ...data, rememberMe })
     });
     setAccessToken(res.accessToken);
-    setUserAndCache(res.user);
+    if (res.refreshToken) {
+      setStoredRefreshToken(res.refreshToken, rememberMe);
+    }
+    lastRefreshAtRef.current = Date.now();
+    setUserAndCache(res.user, rememberMe);
   };
 
-  const googleLogin = async (credential: string, ref?: string) => {
+  const googleLogin = async (credential: string, ref?: string, rememberMe = true) => {
     const res = await apiFetch('/auth/google', {
       method: 'POST',
-      body: JSON.stringify({ credential, ref })
+      body: JSON.stringify({ credential, ref, rememberMe })
     });
     setAccessToken(res.accessToken);
-    setUserAndCache(res.user);
+    if (res.refreshToken) {
+      setStoredRefreshToken(res.refreshToken, rememberMe);
+    }
+    lastRefreshAtRef.current = Date.now();
+    setUserAndCache(res.user, rememberMe);
   };
 
-  const register = async (data: RegisterPayload) => {
+  const register = async (data: RegisterPayload & { ref?: string; rememberMe?: boolean }) => {
+    const rememberMe = data.rememberMe !== false;
     const res = await apiFetch('/auth/register', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify({ ...data, rememberMe })
     });
     setAccessToken(res.accessToken);
-    setUserAndCache(res.user);
+    if (res.refreshToken) {
+      setStoredRefreshToken(res.refreshToken, rememberMe);
+    }
+    lastRefreshAtRef.current = Date.now();
+    setUserAndCache(res.user, rememberMe);
     showToast('¡Bienvenido a Gremio Estelar!', 'success');
   };
 
   const logout = async () => {
-    await apiFetch('/auth/logout', { method: 'POST' }).catch(() => {});
+    const rt = getStoredRefreshToken();
+    await apiFetch('/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify(rt ? { refreshToken: rt } : {}),
+    }).catch(() => {});
     setAccessToken(null);
+    clearStoredSessionTokens();
     setUserAndCache(null);
   };
 
@@ -257,10 +309,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (context === undefined) {
-    // During SSR (Server-Side Rendering), the AuthProvider context may not be
-    // available because React context providers in client components don't
-    // propagate during the server render phase of Next.js build.
-    // Return a safe default so pages don't crash during static generation.
     if (typeof window === 'undefined') {
       return {
         user: null,

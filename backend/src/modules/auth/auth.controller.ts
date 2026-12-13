@@ -1,30 +1,41 @@
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response, NextFunction, CookieOptions } from 'express';
 import { hasAnyRole } from '@gremio-estelar/shared';
 import * as AuthService from './auth.service';
+import { PERSISTENT_REFRESH_TTL_MS } from './tokens';
 
-// 30 days in milliseconds
-const REFRESH_COOKIE_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
-
-export const getRefreshCookieOptions = (req: Request) => {
+export const getRefreshCookieOptions = (req: Request, rememberMe = true): CookieOptions => {
   const isProduction = process.env.NODE_ENV === 'production';
   const isSecure = isProduction || req.secure || req.headers['x-forwarded-proto'] === 'https';
 
-  return {
+  const opts: CookieOptions = {
     httpOnly: true,
     secure: isSecure,
     sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
     path: '/',
-    maxAge: REFRESH_COOKIE_MAX_AGE,
   };
+
+  if (rememberMe) {
+    opts.maxAge = PERSISTENT_REFRESH_TTL_MS;
+  }
+
+  return opts;
 };
 
 export const login = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { refreshToken, ...authResponse } = await AuthService.login(req.body);
-    
-    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(req));
+    const rememberMe = req.body?.rememberMe !== false;
+    const { refreshToken, ...authResponse } = await AuthService.login({
+      ...req.body,
+      rememberMe,
+    });
 
-    res.status(200).json(authResponse);
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(req, rememberMe));
+
+    res.status(200).json({
+      ...authResponse,
+      refreshToken,
+      rememberMe,
+    });
   } catch (error) {
     next(error);
   }
@@ -38,14 +49,20 @@ export const register = async (
   try {
     const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress;
     await AuthService.register(req.body, clientIp);
+    const rememberMe = req.body?.rememberMe !== false;
     const { refreshToken, ...authResponse } = await AuthService.login({
       email: req.body.email,
       password: req.body.password,
+      rememberMe,
     });
-    
-    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(req));
 
-    res.status(201).json(authResponse);
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(req, rememberMe));
+
+    res.status(201).json({
+      ...authResponse,
+      refreshToken,
+      rememberMe,
+    });
   } catch (error) {
     next(error);
   }
@@ -53,11 +70,11 @@ export const register = async (
 
 export const logout = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const refreshToken = req.cookies.refreshToken;
+    const refreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
     if (refreshToken) {
       await AuthService.logout({ refreshToken });
     }
-    const cookieOpts = getRefreshCookieOptions(req);
+    const cookieOpts = getRefreshCookieOptions(req, true);
     res.clearCookie('refreshToken', {
       httpOnly: true,
       secure: cookieOpts.secure,
@@ -76,17 +93,21 @@ export const refresh = async (
   next: NextFunction
 ) => {
   try {
-    const refreshToken = req.cookies.refreshToken;
+    const refreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
     if (!refreshToken) {
-      // No cookie = user not logged in, this is normal
+      // No cookie and no fallback token = user not logged in
       return res.status(200).json({ accessToken: null });
     }
 
     const tokens = await AuthService.refreshAccessToken({ refreshToken });
-    
-    res.cookie('refreshToken', tokens.refreshToken, getRefreshCookieOptions(req));
 
-    res.status(200).json({ accessToken: tokens.accessToken });
+    res.cookie('refreshToken', tokens.refreshToken, getRefreshCookieOptions(req, tokens.rememberMe));
+
+    res.status(200).json({
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      rememberMe: tokens.rememberMe,
+    });
   } catch (error) {
     // Token expired/revoked or server error — let the error handler manage it
     console.error('[REQ] Refresh token error:', error instanceof Error ? error.message : error);
@@ -173,4 +194,4 @@ export const verifyLicense = async (
   } catch (error) {
     next(error);
   }
-};
+};

@@ -39,6 +39,62 @@ const REFRESH_TIMEOUT_MS = 20000;
 const AUTH_ENDPOINTS = ['/auth/login', '/auth/register', '/auth/google', '/auth/refresh', '/auth/logout'];
 let authCooldownUntil = 0;
 
+// ── Persistencia de refresh token para navegadores cross-site ─────────────
+// Si el navegador bloquea cookies de terceros (Chrome, Safari, Opera GX, Brave),
+// guardamos también el refresh token en localStorage (si rememberMe=true) o en
+// sessionStorage (si rememberMe=false) y lo enviamos como fallback en /auth/refresh.
+const REFRESH_TOKEN_KEY = 'gremio_rt_v1';
+const REMEMBER_ME_KEY = 'gremio_remember_me';
+
+export const getRememberMePreference = (): boolean => {
+  if (typeof window === 'undefined') return true;
+  try {
+    return localStorage.getItem(REMEMBER_ME_KEY) !== '0';
+  } catch {
+    return true;
+  }
+};
+
+export const setStoredRefreshToken = (token: string | null, rememberMe = getRememberMePreference()) => {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!token) {
+      localStorage.removeItem(REFRESH_TOKEN_KEY);
+      sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+      return;
+    }
+    localStorage.setItem(REMEMBER_ME_KEY, rememberMe ? '1' : '0');
+    if (rememberMe) {
+      localStorage.setItem(REFRESH_TOKEN_KEY, token);
+      sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+    } else {
+      localStorage.removeItem(REFRESH_TOKEN_KEY);
+      sessionStorage.setItem(REFRESH_TOKEN_KEY, token);
+    }
+  } catch {
+    /* storage blocked or full */
+  }
+};
+
+export const getStoredRefreshToken = (): string | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    return localStorage.getItem(REFRESH_TOKEN_KEY) || sessionStorage.getItem(REFRESH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+};
+
+export const clearStoredSessionTokens = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+    sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+  } catch {
+    /* noop */
+  }
+};
+
 // In production, Next.js rewrites /api/* to the Express backend (port 4001).
 // In development, the Next.js dev server proxies to the Express backend (port 4000).
 // Set NEXT_PUBLIC_API_BASE_URL to '/api' for production, or the full URL for dev.
@@ -68,6 +124,7 @@ export async function performRefresh(): Promise<RefreshResult> {
     // Sesión muerta: el servidor rechazó explícitamente el token.
     const markRejected = (): RefreshResult => {
       setAccessToken(null);
+      clearStoredSessionTokens();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('auth:unauthorized'));
       }
@@ -75,30 +132,35 @@ export async function performRefresh(): Promise<RefreshResult> {
     };
 
     try {
-      const attempt = async (): Promise<{ status: number; accessToken: string | null }> => {
+      const attempt = async (): Promise<{
+        status: number;
+        accessToken: string | null;
+        refreshToken: string | null;
+        rememberMe?: boolean;
+      }> => {
+        const storedRefreshToken = getStoredRefreshToken();
         const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
+          body: JSON.stringify(storedRefreshToken ? { refreshToken: storedRefreshToken } : {}),
           signal: controller.signal,
         });
         if (!refreshRes.ok) {
-          return { status: refreshRes.status, accessToken: null };
+          return { status: refreshRes.status, accessToken: null, refreshToken: null };
         }
-        const data = await refreshRes.json();
-        return { status: refreshRes.status, accessToken: data?.accessToken ?? null };
+        const data = await refreshRes.json().catch(() => null);
+        return {
+          status: refreshRes.status,
+          accessToken: data?.accessToken ?? null,
+          refreshToken: data?.refreshToken ?? null,
+          rememberMe: typeof data?.rememberMe === 'boolean' ? data.rememberMe : undefined,
+        };
       };
 
       let result = await attempt();
 
       // ── Rotación concurrente entre pestañas ──────────────────────────────
-      // El backend rota el refresh token en CADA refresh (borra el anterior y
-      // crea uno nuevo). Si dos pestañas refrescan a la vez (cookie compartida),
-      // la perdedora recibe 401 "Refresh token not found". Esperamos un instante
-      // para que llegue la cookie nueva del ganador y reintentamos UNA vez: la
-      // pestaña perdedora recupera la sesión en vez de cerrarse sola. Si el
-      // token estaba realmente expirado/revocado, el retry también falla →
-      // sesión cerrada (comportamiento correcto).
       if ((result.status === 401 || result.status === 403) && !controller.signal.aborted) {
         await new Promise((r) => setTimeout(r, 300));
         result = await attempt();
@@ -106,11 +168,19 @@ export async function performRefresh(): Promise<RefreshResult> {
 
       if (result.accessToken) {
         setAccessToken(result.accessToken);
+        if (result.refreshToken) {
+          setStoredRefreshToken(result.refreshToken, result.rememberMe ?? getRememberMePreference());
+        }
         return { accessToken: result.accessToken, rejected: false };
       }
 
-      // 200 sin token = el servidor dice que no hay sesión (visitante).
-      // 401/403 tras el retry = token expirado o revocado. Ambos → sesión muerta.
+      // 5xx / 429 / 408 = fallo TRANSITORIO (cold start, saturación o caída breve):
+      // NO cerramos la sesión; el usuario sigue logueado hasta recuperarse.
+      if (result.status >= 500 || result.status === 429 || result.status === 408) {
+        return { accessToken: null, rejected: false };
+      }
+
+      // 200 sin token o 401/403 tras retry = token ausente, expirado o revocado.
       return markRejected();
     } catch {
       // Fallo TRANSITORIO (red, timeout, cold start del backend): NO cerramos
@@ -183,13 +253,21 @@ export async function apiFetch<T = any>(endpoint: string, options: RequestInit =
     headers.set('Authorization', `Bearer ${currentAccessToken}`);
   }
 
+  let finalOptions = options;
+  if (endpoint === '/auth/logout' && !options.body) {
+    const rt = getStoredRefreshToken();
+    if (rt) {
+      finalOptions = { ...options, body: JSON.stringify({ refreshToken: rt }) };
+    }
+  }
+
   let response = await fetch(url, {
-    ...options,
+    ...finalOptions,
     headers,
     credentials: 'include',
   });
 
-  // The refresh token is stored only in an HttpOnly cookie by the backend.
+  // The refresh token is stored only in an HttpOnly cookie by the backend (with storage fallback).
   if (response.status === 401 && endpoint !== '/auth/refresh' && endpoint !== '/auth/login' && endpoint !== '/auth/register') {
     const refreshResult = await performRefresh();
 
@@ -197,7 +275,7 @@ export async function apiFetch<T = any>(endpoint: string, options: RequestInit =
       // Retry original request with new access token
       headers.set('Authorization', `Bearer ${refreshResult.accessToken}`);
       response = await fetch(url, {
-        ...options,
+        ...finalOptions,
         headers,
         credentials: 'include',
       });
@@ -206,6 +284,7 @@ export async function apiFetch<T = any>(endpoint: string, options: RequestInit =
       // logout global. Sin esto el bucle 401 se repite infinitamente en cada poll.
       if (response.status === 401) {
         authCooldownUntil = Date.now() + 60_000;
+        clearStoredSessionTokens();
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new Event('auth:unauthorized'));
         }
@@ -214,9 +293,8 @@ export async function apiFetch<T = any>(endpoint: string, options: RequestInit =
     } else {
       // Si el refresh fue rechazado explícitamente, performRefresh ya emitió
       // 'auth:unauthorized' (la sesión se limpia). Si fue un fallo transitorio
-      // (red/cold start) la sesión se conserva; aquí solo cortamos el grifo
-      // temporalmente para no martillear el servidor.
-      authCooldownUntil = Date.now() + 60_000;
+      // (red/cold start) la sesión se conserva y usamos cooldown corto (15s).
+      authCooldownUntil = Date.now() + (refreshResult.rejected ? 60_000 : 15_000);
       throw new Error('Session expired');
     }
   }

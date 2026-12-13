@@ -4,7 +4,7 @@ import * as AuthRepository from './auth.repository';
 import AppError from '../../errors/AppError';
 import env from '../../config/env';
 import { prisma } from '../../database/index';
-import { generateTokens, hashToken } from './tokens';
+import { generateTokens, hashToken, getRefreshTtlMs } from './tokens';
 import { processReferral } from '../referrals/referral.service';
 import { linkDiscordAccount } from '../ecosystem/discord-link.service';
 
@@ -105,6 +105,7 @@ export const authenticateWithDiscord = async (
   redirectUri: string,
   ref?: string,
   clientIp?: string,
+  rememberMe = true,
 ) => {
   // 1. Exchange code for token
   const tokenData = await exchangeCode(code, redirectUri);
@@ -127,14 +128,14 @@ export const authenticateWithDiscord = async (
     }
 
     // Generate tokens
-    const { accessToken, refreshToken } = generateTokens(existingUser.id, existingUser.username);
+    const { accessToken, refreshToken } = generateTokens(existingUser.id, existingUser.username, { rememberMe });
 
     const hashedRefreshToken = hashToken(refreshToken);
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 días
+    const expiresAt = new Date(Date.now() + getRefreshTtlMs(rememberMe));
     await AuthRepository.createRefreshToken(hashedRefreshToken, existingUser.id, expiresAt);
 
     const { password, ...sessionUser } = existingUser;
-    return { accessToken, refreshToken, user: sessionUser };
+    return { accessToken, refreshToken, rememberMe, user: sessionUser };
   }
 
   // 4. Create new user — build a readable username from the Discord profile.
@@ -168,10 +169,10 @@ export const authenticateWithDiscord = async (
   // Solo quienes apliquen y sean aprobados recibirán un VTuberProfile.
 
   // Generate tokens
-  const { accessToken, refreshToken } = generateTokens(newUser.id, newUser.username);
+  const { accessToken, refreshToken } = generateTokens(newUser.id, newUser.username, { rememberMe });
 
   const hashedRefreshToken = hashToken(refreshToken);
-  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 días
+  const expiresAt = new Date(Date.now() + getRefreshTtlMs(rememberMe));
   await AuthRepository.createRefreshToken(hashedRefreshToken, newUser.id, expiresAt);
 
   const fullUser = await prisma.user.findUnique({
@@ -180,5 +181,5 @@ export const authenticateWithDiscord = async (
   });
 
   const { password, ...sessionUser } = fullUser!;
-  return { accessToken, refreshToken, user: sessionUser };
+  return { accessToken, refreshToken, rememberMe, user: sessionUser };
 };

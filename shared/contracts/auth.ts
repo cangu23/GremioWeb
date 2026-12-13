@@ -5,6 +5,7 @@ export const loginSchema = z.object({
   body: z.object({
     email: z.string().email(),
     password: z.string().min(8),
+    rememberMe: z.boolean().optional(),
   }),
 });
 
@@ -29,16 +30,20 @@ export const logoutRequestSchema = z.object({
 export interface LoginPayload {
   email: string;
   password: string;
+  rememberMe?: boolean;
 }
 
 export interface RegisterPayload {
   username: string;
   email: string;
   password: string;
+  rememberMe?: boolean;
 }
 
 export interface AuthResponse {
   accessToken: string;
+  refreshToken?: string;
+  rememberMe?: boolean;
   user: {
     id: string;
     username: string;

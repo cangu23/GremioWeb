@@ -21,6 +21,7 @@ export default function LoginForm() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -31,7 +32,7 @@ export default function LoginForm() {
     setLoading(true);
 
     try {
-      await login({ email, password });
+      await login({ email, password, rememberMe });
       const cached = localStorage.getItem('gremio_user_v2') || sessionStorage.getItem('gremio_user_v2');
       const parsed = cached ? JSON.parse(cached) : null;
       if (parsed && !parsed.displayName) {
@@ -113,7 +114,40 @@ export default function LoginForm() {
           />
         </div>
 
-        <div style={{ textAlign: 'right', marginBottom: '12px' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            marginTop: '6px',
+            marginBottom: '12px',
+          }}
+        >
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              cursor: 'pointer',
+              fontSize: '0.78rem',
+              color: 'rgba(255, 255, 255, 0.72)',
+              userSelect: 'none',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              style={{
+                accentColor: '#E8C77A',
+                width: '14px',
+                height: '14px',
+                cursor: 'pointer',
+              }}
+            />
+            <span>Mantener sesión iniciada</span>
+          </label>
           <button
             type="button"
             onClick={() => setShowForgotModal(true)}
@@ -175,8 +209,8 @@ export default function LoginForm() {
 
       {/* Side-by-side Social Widgets */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-        <GoogleLoginButton />
-        <DiscordLoginButton />
+        <GoogleLoginButton rememberMe={rememberMe} />
+        <DiscordLoginButton rememberMe={rememberMe} />
       </div>
 
       <ForgotPasswordModal

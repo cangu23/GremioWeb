@@ -9,6 +9,7 @@ export const loginSchema = z.object({
     password: z
       .string()
       .min(1, 'La contraseña es requerida'),
+    rememberMe: z.boolean().optional(),
   }),
 });
 
@@ -28,6 +29,7 @@ export const registerSchema = z.object({
       .regex(/[a-z]/, 'La contraseña debe tener al menos una letra minúscula')
       .regex(/[0-9]/, 'La contraseña debe tener al menos un número'),
     ref: z.string().optional(),
+    rememberMe: z.boolean().optional(),
   }),
 });
 

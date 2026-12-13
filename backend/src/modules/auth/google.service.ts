@@ -5,7 +5,7 @@ import * as AuthRepository from './auth.repository';
 import AppError from '../../errors/AppError';
 import env from '../../config/env';
 import { prisma } from '../../database/index';
-import { generateTokens, hashToken } from './tokens';
+import { generateTokens, hashToken, getRefreshTtlMs } from './tokens';
 import { processReferral } from '../referrals/referral.service';
 
 const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID);
@@ -76,7 +76,12 @@ const verifyGoogleToken = async (credential: string): Promise<GoogleTokenPayload
 /**
  * Authenticate or register a user with Google
  */
-export const authenticateWithGoogle = async (credential: string, ref?: string, clientIp?: string) => {
+export const authenticateWithGoogle = async (
+  credential: string,
+  ref?: string,
+  clientIp?: string,
+  rememberMe = true
+) => {
   // 1. Verify the Google token
   const googleUser = await verifyGoogleToken(credential);
 
@@ -98,17 +103,17 @@ export const authenticateWithGoogle = async (credential: string, ref?: string, c
     // Don't update avatar on re-login — user may have customized it
 
     // Generate tokens
-    const { accessToken, refreshToken } = generateTokens(existingUser.id, existingUser.username);
+    const { accessToken, refreshToken } = generateTokens(existingUser.id, existingUser.username, { rememberMe });
 
     // Persist refresh token
     const hashedRefreshToken = hashToken(refreshToken);
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 días
+    const expiresAt = new Date(Date.now() + getRefreshTtlMs(rememberMe));
     await AuthRepository.createRefreshToken(hashedRefreshToken, existingUser.id, expiresAt);
 
     // Return user data (without password)
     const { password, ...sessionUser } = existingUser;
 
-    return { accessToken, refreshToken, user: sessionUser };
+    return { accessToken, refreshToken, rememberMe, user: sessionUser };
   }
 
   // 3. Create new user from Google data
@@ -141,11 +146,11 @@ export const authenticateWithGoogle = async (credential: string, ref?: string, c
   // Solo quienes apliquen y sean aprobados recibirán un VTuberProfile.
 
   // Generate tokens
-  const { accessToken, refreshToken } = generateTokens(newUser.id, newUser.username);
+  const { accessToken, refreshToken } = generateTokens(newUser.id, newUser.username, { rememberMe });
 
   // Persist refresh token
   const hashedRefreshToken = hashToken(refreshToken);
-  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 días
+  const expiresAt = new Date(Date.now() + getRefreshTtlMs(rememberMe));
   await AuthRepository.createRefreshToken(hashedRefreshToken, newUser.id, expiresAt);
 
   // Fetch full user with profile
@@ -159,6 +164,7 @@ export const authenticateWithGoogle = async (credential: string, ref?: string, c
   return {
     accessToken,
     refreshToken,
+    rememberMe,
     user: sessionUser,
   };
 };

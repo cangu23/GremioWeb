@@ -1,6 +1,6 @@
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
+import jwt, { SignOptions } from 'jsonwebtoken';
 import { AuthProvider, Role, hasAnyRole } from '@gremio-estelar/shared';
 import { prisma } from '../../database/index';
 import * as UserRepository from '../users/user.repository';
@@ -8,7 +8,7 @@ import * as AuthRepository from './auth.repository';
 import AppError from '../../errors/AppError';
 import env from '../../config/env';
 import logger from '../../utils/logger';
-import { generateTokens, hashToken } from './tokens';
+import { generateTokens, hashToken, getRefreshTtlMs } from './tokens';
 import { LoginInput, RegisterInput, RefreshTokenInput } from './auth.types';
 import { processReferral } from '../referrals/referral.service';
 import { addStardust } from '../ecosystem/stardust.service';
@@ -70,13 +70,12 @@ export const login = async (input: LoginInput) => {
     throw new AppError(`La cuenta está ${user.status.toLowerCase()}. Por favor contacta a soporte.`, 403);
   }
 
-  const { accessToken, refreshToken } = generateTokens(user.id, user.username);
+  const rememberMe = input.rememberMe !== false;
+  const { accessToken, refreshToken } = generateTokens(user.id, user.username, { rememberMe });
 
   // Persist the refresh token
   const hashedRefreshToken = hashToken(refreshToken);
-  const expiresAt = new Date(
-    Date.now() + 30 * 24 * 60 * 60 * 1000 // 30 días
-  );
+  const expiresAt = new Date(Date.now() + getRefreshTtlMs(rememberMe));
 
   await AuthRepository.createRefreshToken(hashedRefreshToken, user.id, expiresAt);
 
@@ -95,6 +94,7 @@ export const login = async (input: LoginInput) => {
   return {
     accessToken,
     refreshToken,
+    rememberMe,
     user: sessionUser,
   };
 };
@@ -122,10 +122,14 @@ export const refreshAccessToken = async (input: RefreshTokenInput) => {
     payload = jwt.verify(input.refreshToken, env.JWT_REFRESH_SECRET) as {
       userId: string;
       username?: string;
+      rememberMe?: boolean;
+      exp?: number;
     };
   } catch (error) {
     throw new AppError('Invalid or expired refresh token signature.', 401);
   }
+
+  const isPersistent = payload.rememberMe !== false;
 
   // 2. Hash the incoming token to look it up in the database
   const hashedToken = hashToken(input.refreshToken);
@@ -133,8 +137,8 @@ export const refreshAccessToken = async (input: RefreshTokenInput) => {
   // 3. Find the token in the database
   const dbToken = await AuthRepository.findRefreshTokenByHash(hashedToken);
 
-  // 4. Validate the token exists and is not expired
-  if (!dbToken) {
+  // 4. Validate the token exists, is not revoked, and is not expired
+  if (!dbToken || dbToken.revoked) {
     throw new AppError('Refresh token not found. It may have been revoked.', 401);
   }
   if (new Date() > dbToken.expiresAt) {
@@ -159,25 +163,49 @@ export const refreshAccessToken = async (input: RefreshTokenInput) => {
     throw new AppError('La cuenta está suspendida o baneada. Contacta a soporte.', 403);
   }
 
-  // 5. (Security) Invalidate the used token immediately
-  await AuthRepository.deleteRefreshToken(hashedToken);
+  // 5. Non-destructive sliding renewal:
+  // Only rotate the refresh JWT when approaching expiration; otherwise keep the
+  // existing refreshToken and slide its DB expiry forward so concurrent tabs
+  // or dropped network responses never kill an active user's session.
+  const msUntilJwtExp = payload.exp ? payload.exp * 1000 - Date.now() : 0;
+  const rotateThresholdMs = isPersistent
+    ? 60 * 24 * 60 * 60 * 1000
+    : 2 * 24 * 60 * 60 * 1000;
 
-  // 6. Issue a new pair of tokens (carry username so the socket doesn't show undefined)
+  if (msUntilJwtExp > rotateThresholdMs) {
+    const accessToken = jwt.sign(
+      { userId: payload.userId, username: payload.username },
+      env.JWT_ACCESS_SECRET,
+      { expiresIn: env.JWT_ACCESS_EXPIRES_IN } as SignOptions
+    );
+    await AuthRepository.updateRefreshTokenExpiry(
+      hashedToken,
+      new Date(Date.now() + getRefreshTtlMs(isPersistent))
+    );
+    return { accessToken, refreshToken: input.refreshToken, rememberMe: isPersistent };
+  }
+
+  // Approaching JWT expiry: issue a new refresh pair + grant a 60s grace window
   const { accessToken, refreshToken: newRefreshToken } = generateTokens(
     payload.userId,
-    payload.username
+    payload.username,
+    { rememberMe: isPersistent }
   );
 
-  // 7. Persist the new refresh token
   const newHashedRefreshToken = hashToken(newRefreshToken);
-  const newExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+  const newExpiresAt = new Date(Date.now() + getRefreshTtlMs(isPersistent));
   await AuthRepository.createRefreshToken(
     newHashedRefreshToken,
     payload.userId,
     newExpiresAt
   );
 
-  return { accessToken, refreshToken: newRefreshToken };
+  const graceExpiry = new Date(Date.now() + 60_000);
+  if (graceExpiry < dbToken.expiresAt) {
+    await AuthRepository.updateRefreshTokenExpiry(hashedToken, graceExpiry);
+  }
+
+  return { accessToken, refreshToken: newRefreshToken, rememberMe: isPersistent };
 };
 
 /**

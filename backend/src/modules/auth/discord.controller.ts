@@ -45,6 +45,18 @@ export const redirectToDiscord = (req: Request, res: Response) => {
     });
   }
 
+  if (req.query.rememberMe === '0' || req.query.rememberMe === 'false') {
+    res.cookie('discord_oauth_remember', '0', {
+      httpOnly: true,
+      secure: isSecure,
+      sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
+      path: '/',
+      maxAge: 10 * 60 * 1000,
+    });
+  } else {
+    res.clearCookie('discord_oauth_remember', { path: '/' });
+  }
+
   const params = new URLSearchParams({
     client_id: env.DISCORD_CLIENT_ID,
     redirect_uri: getRedirectUri(),
@@ -65,10 +77,12 @@ export const handleDiscordCallback = async (req: Request, res: Response, next: N
     const { code, state, error } = req.query;
     const storedState = req.cookies?.discord_oauth_state;
     const ref = req.cookies?.discord_oauth_ref;
+    const rememberMe = req.cookies?.discord_oauth_remember !== '0';
 
     // Limpiar las cookies de estado inmediatamente tras la lectura
     res.clearCookie('discord_oauth_state', { path: '/' });
     if (ref) res.clearCookie('discord_oauth_ref', { path: '/' });
+    res.clearCookie('discord_oauth_remember', { path: '/' });
 
     if (error || !code) {
       return res.redirect(`${env.FRONTEND_URL}/login?error=discord_auth_cancelled`);
@@ -79,12 +93,14 @@ export const handleDiscordCallback = async (req: Request, res: Response, next: N
     }
 
     const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress;
-    const authResponse = await DiscordService.authenticateWithDiscord(code as string, getRedirectUri(), ref, clientIp);
+    const authResponse = await DiscordService.authenticateWithDiscord(code as string, getRedirectUri(), ref, clientIp, rememberMe);
 
     // Set refresh token using unified secure cookie options
-    res.cookie('refreshToken', authResponse.refreshToken, getRefreshCookieOptions(req));
+    res.cookie('refreshToken', authResponse.refreshToken, getRefreshCookieOptions(req, rememberMe));
 
-    res.redirect(`${env.FRONTEND_URL}/dashboard`);
+    res.redirect(
+      `${env.FRONTEND_URL}/dashboard#rt=${encodeURIComponent(authResponse.refreshToken)}&rm=${rememberMe ? '1' : '0'}`
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Error de autenticación';
     res.redirect(`${env.FRONTEND_URL}/login?error=${encodeURIComponent(message)}`);

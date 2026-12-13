@@ -40,7 +40,13 @@ const btnBase: CSSProperties = {
   outline: 'none',
 };
 
-export default function DiscordLoginButton({ referralCode }: { referralCode?: string }) {
+export default function DiscordLoginButton({
+  referralCode,
+  rememberMe = true,
+}: {
+  referralCode?: string;
+  rememberMe?: boolean;
+}) {
   const searchParams = useSearchParams();
   const refParam = referralCode || (searchParams ? searchParams.get('ref') || undefined : undefined);
   const [loading, setLoading] = useState(false);
@@ -55,7 +61,11 @@ export default function DiscordLoginButton({ referralCode }: { referralCode?: st
     setLoading(true);
     setError(false);
     // Redirect to Discord OAuth — the callback will redirect back to the app
-    const dest = refParam ? `${API_BASE_URL}/auth/discord?ref=${encodeURIComponent(refParam)}` : `${API_BASE_URL}/auth/discord`;
+    const params = new URLSearchParams();
+    if (refParam) params.set('ref', refParam);
+    if (rememberMe === false) params.set('rememberMe', '0');
+    const query = params.toString();
+    const dest = query ? `${API_BASE_URL}/auth/discord?${query}` : `${API_BASE_URL}/auth/discord`;
     window.location.href = dest;
     // If after 5 seconds we're still here, the redirect probably failed
     setTimeout(() => {

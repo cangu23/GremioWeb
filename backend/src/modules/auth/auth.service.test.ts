@@ -13,6 +13,8 @@ const mockAuthRepository = vi.hoisted(() => ({
   createRefreshToken: vi.fn(),
   deleteRefreshToken: vi.fn(),
   findRefreshToken: vi.fn(),
+  findRefreshTokenByHash: vi.fn(),
+  updateRefreshTokenExpiry: vi.fn(),
   deleteUserRefreshTokens: vi.fn(),
 }));
 
@@ -137,7 +139,151 @@ describe('AuthService', () => {
 
       expect(result.accessToken).toBeDefined();
       expect(result.refreshToken).toBeDefined();
+      expect(result.rememberMe).toBe(true);
       expect(result.user.id).toBe('user-1');
+    });
+
+    it('uses 365d expiry for persistent login and 7d when rememberMe is false', async () => {
+      const hashedPassword = await bcrypt.hash('correctpassword', 10);
+      mockUserRepository.findByEmail.mockResolvedValue({
+        id: 'user-1',
+        email: 'test@example.com',
+        username: 'testuser',
+        password: hashedPassword,
+        status: 'ACTIVE',
+        role: Role.USER,
+      });
+      mockAuthRepository.createRefreshToken.mockResolvedValue({});
+
+      const beforePersistent = Date.now();
+      await AuthService.login({ email: 'test@example.com', password: 'correctpassword', rememberMe: true });
+      const persistentExpiry: Date = mockAuthRepository.createRefreshToken.mock.calls[0][2];
+      const persistentDays = (persistentExpiry.getTime() - beforePersistent) / (24 * 60 * 60 * 1000);
+      expect(persistentDays).toBeGreaterThan(364);
+      expect(persistentDays).toBeLessThanOrEqual(366);
+
+      vi.clearAllMocks();
+      mockUserRepository.findByEmail.mockResolvedValue({
+        id: 'user-1',
+        email: 'test@example.com',
+        username: 'testuser',
+        password: hashedPassword,
+        status: 'ACTIVE',
+        role: Role.USER,
+      });
+      mockAuthRepository.createRefreshToken.mockResolvedValue({});
+
+      const beforeSession = Date.now();
+      const resSession = await AuthService.login({ email: 'test@example.com', password: 'correctpassword', rememberMe: false });
+      expect(resSession.rememberMe).toBe(false);
+      const sessionExpiry: Date = mockAuthRepository.createRefreshToken.mock.calls[0][2];
+      const sessionDays = (sessionExpiry.getTime() - beforeSession) / (24 * 60 * 60 * 1000);
+      expect(sessionDays).toBeGreaterThan(6.9);
+      expect(sessionDays).toBeLessThanOrEqual(7.1);
+    });
+  });
+
+  describe('refreshAccessToken', () => {
+    it('slides DB expiry and keeps the same refresh token when JWT is not near expiry', async () => {
+      const jwt = (await import('jsonwebtoken')).default;
+      const env = (await import('../../config/env')).default;
+      const { prisma } = await import('../../database');
+      (prisma.user.findUnique as any).mockResolvedValue({ id: 'user-1', status: 'ACTIVE' });
+
+      const freshRefreshToken = jwt.sign(
+        { userId: 'user-1', username: 'testuser', rememberMe: true, jti: 'jti-1' },
+        env.JWT_REFRESH_SECRET,
+        { expiresIn: '365d' }
+      );
+      mockAuthRepository.findRefreshTokenByHash.mockResolvedValue({
+        id: 'rt-1',
+        userId: 'user-1',
+        revoked: false,
+        expiresAt: new Date(Date.now() + 100 * 24 * 60 * 60 * 1000),
+      });
+      mockAuthRepository.updateRefreshTokenExpiry.mockResolvedValue({ count: 1 });
+
+      const result = await AuthService.refreshAccessToken({ refreshToken: freshRefreshToken });
+      expect(result.accessToken).toBeDefined();
+      expect(result.refreshToken).toBe(freshRefreshToken);
+      expect(result.rememberMe).toBe(true);
+      expect(mockAuthRepository.deleteRefreshToken).not.toHaveBeenCalled();
+      expect(mockAuthRepository.updateRefreshTokenExpiry).toHaveBeenCalledTimes(1);
+    });
+
+    it('rotates refresh token near expiry with a ~60s grace window instead of immediate deletion', async () => {
+      const jwt = (await import('jsonwebtoken')).default;
+      const env = (await import('../../config/env')).default;
+      const { prisma } = await import('../../database');
+      (prisma.user.findUnique as any).mockResolvedValue({ id: 'user-1', status: 'ACTIVE' });
+
+      const expiringSoonToken = jwt.sign(
+        { userId: 'user-1', username: 'testuser', rememberMe: true, jti: 'jti-old' },
+        env.JWT_REFRESH_SECRET,
+        { expiresIn: '5d' }
+      );
+      mockAuthRepository.findRefreshTokenByHash.mockResolvedValue({
+        id: 'rt-old',
+        userId: 'user-1',
+        revoked: false,
+        expiresAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
+      });
+      mockAuthRepository.createRefreshToken.mockResolvedValue({});
+      mockAuthRepository.updateRefreshTokenExpiry.mockResolvedValue({ count: 1 });
+
+      const now = Date.now();
+      const result = await AuthService.refreshAccessToken({ refreshToken: expiringSoonToken });
+      expect(result.accessToken).toBeDefined();
+      expect(result.refreshToken).not.toBe(expiringSoonToken);
+      expect(mockAuthRepository.createRefreshToken).toHaveBeenCalledTimes(1);
+      expect(mockAuthRepository.deleteRefreshToken).not.toHaveBeenCalled();
+      expect(mockAuthRepository.updateRefreshTokenExpiry).toHaveBeenCalledTimes(1);
+      const graceDate: Date = mockAuthRepository.updateRefreshTokenExpiry.mock.calls[0][1];
+      expect(graceDate.getTime() - now).toBeLessThanOrEqual(65_000);
+      expect(graceDate.getTime() - now).toBeGreaterThan(50_000);
+    });
+
+    it('rejects revoked tokens, expired tokens, and banned users', async () => {
+      const jwt = (await import('jsonwebtoken')).default;
+      const env = (await import('../../config/env')).default;
+      const { prisma } = await import('../../database');
+
+      const validToken = jwt.sign(
+        { userId: 'user-1', username: 'testuser', rememberMe: true, jti: 'jti-revoked' },
+        env.JWT_REFRESH_SECRET,
+        { expiresIn: '30d' }
+      );
+
+      mockAuthRepository.findRefreshTokenByHash.mockResolvedValue({
+        id: 'rt-rev',
+        userId: 'user-1',
+        revoked: true,
+        expiresAt: new Date(Date.now() + 10_000),
+      });
+      await expect(AuthService.refreshAccessToken({ refreshToken: validToken })).rejects.toThrow(
+        'Refresh token not found'
+      );
+
+      mockAuthRepository.findRefreshTokenByHash.mockResolvedValue({
+        id: 'rt-exp',
+        userId: 'user-1',
+        revoked: false,
+        expiresAt: new Date(Date.now() - 10_000),
+      });
+      await expect(AuthService.refreshAccessToken({ refreshToken: validToken })).rejects.toThrow(
+        'Refresh token has expired.'
+      );
+
+      mockAuthRepository.findRefreshTokenByHash.mockResolvedValue({
+        id: 'rt-ban',
+        userId: 'user-1',
+        revoked: false,
+        expiresAt: new Date(Date.now() + 100_000),
+      });
+      (prisma.user.findUnique as any).mockResolvedValue({ id: 'user-1', status: 'BANNED' });
+      await expect(AuthService.refreshAccessToken({ refreshToken: validToken })).rejects.toThrow(
+        'La cuenta está suspendida o baneada'
+      );
     });
   });
 

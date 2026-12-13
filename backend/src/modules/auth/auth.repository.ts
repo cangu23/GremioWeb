@@ -37,6 +37,17 @@ export const findRefreshTokenByHash = (hashedToken: string) => {
  * Uses deleteMany to avoid throwing when the token doesn't exist (e.g., concurrent requests).
  * @param hashedToken The hashed token to delete.
  */
+export const updateRefreshTokenExpiry = (hashedToken: string, expiresAt: Date) => {
+  return prisma.refreshToken.updateMany({
+    where: {
+      hashedToken,
+    },
+    data: {
+      expiresAt,
+    },
+  });
+};
+
 export const deleteRefreshToken = (hashedToken: string) => {
   return prisma.refreshToken.deleteMany({
     where: {

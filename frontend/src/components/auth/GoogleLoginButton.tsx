@@ -18,7 +18,13 @@ const GoogleLogo = ({ size = 20 }: { size?: number }) => (
   </svg>
 );
 
-export default function GoogleLoginButton({ referralCode }: { referralCode?: string }) {
+export default function GoogleLoginButton({
+  referralCode,
+  rememberMe = true,
+}: {
+  referralCode?: string;
+  rememberMe?: boolean;
+}) {
   const { googleLogin } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -32,7 +38,7 @@ export default function GoogleLoginButton({ referralCode }: { referralCode?: str
     onSuccess: async (tokenResponse) => {
       setLoading(true);
       try {
-        await googleLogin(tokenResponse.access_token, refParam);
+        await googleLogin(tokenResponse.access_token, refParam, rememberMe);
         showToast('¡Bienvenido al Gremio!', 'success');
         router.push('/inscripcion');
       } catch (err: unknown) {
