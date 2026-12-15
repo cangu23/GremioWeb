@@ -3,8 +3,8 @@
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
-  width: calc(100% - 40px);
-  max-width: 1200px;
+  width: calc(100% - 32px);
+  max-width: none;
   height: 56px;
   display: flex;
   align-items: center;

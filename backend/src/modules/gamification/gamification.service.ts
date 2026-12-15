@@ -129,12 +129,16 @@ export async function checkAndAwardUserAchievements(userId: string) {
   let postCount: number | null = null;
   let commentCount: number | null = null;
   let dailyCount: number | null = null;
-  let eventCount: number | null = null;
-  let guildCount: number | null = null;
+  let eventCreatorCount: number | null = null;
+  let eventAnyCount: number | null = null;
+  let guildFounderCount: number | null = null;
+  let guildAnyCount: number | null = null;
   let followCount: number | null = null;
 
   for (const achievement of achievements) {
     if (userAchievementIds.has(achievement.id)) continue;
+    // Admin-only prestige badges are never awarded automatically
+    if (achievement.category?.toUpperCase() === 'ESPECIAL') continue;
 
     const name = achievement.name.toLowerCase();
     let unlocked = false;
@@ -162,7 +166,7 @@ export async function checkAndAwardUserAchievements(userId: string) {
       const spins = await prisma.rouletteSpin.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
       const dates = Array.from(new Set(spins.map(s => s.createdAt.toISOString().split('T')[0])));
       unlocked = dates.length >= 7;
-    } else if (name.includes('racha') || name.includes('diaria')) {
+    } else if (name.includes('racha diaria')) {
       if (dailyCount === null) {
         const dRewardCount = await prisma.dailyReward.count({ where: { userId } });
         const missionLoginCount = await prisma.userMissionProgress.count({
@@ -195,31 +199,31 @@ export async function checkAndAwardUserAchievements(userId: string) {
     }
     // 8. Events (Creator vs Attendee)
     else if (name.includes('creador de eventos') || name.includes('crear evento')) {
-      if (eventCount === null) {
-        eventCount = await prisma.event.count({ where: { creatorId: userId } });
+      if (eventCreatorCount === null) {
+        eventCreatorCount = await prisma.event.count({ where: { creatorId: userId } });
       }
-      unlocked = eventCount >= 1;
+      unlocked = eventCreatorCount >= 1;
     } else if (name.includes('evento')) {
-      if (eventCount === null) {
+      if (eventAnyCount === null) {
         const created = await prisma.event.count({ where: { creatorId: userId } });
         const attended = await prisma.eventAttendee.count({ where: { userId } });
-        eventCount = created + attended;
+        eventAnyCount = created + attended;
       }
-      unlocked = eventCount >= 1;
+      unlocked = eventAnyCount >= 1;
     }
     // 9. Guilds (Founder vs Member)
     else if (name.includes('fundador de gremio') || name.includes('fundador')) {
-      if (guildCount === null) {
-        guildCount = await prisma.guild.count({ where: { creatorId: userId } });
+      if (guildFounderCount === null) {
+        guildFounderCount = await prisma.guild.count({ where: { creatorId: userId } });
       }
-      unlocked = guildCount >= 1;
+      unlocked = guildFounderCount >= 1;
     } else if (name.includes('gremio')) {
-      if (guildCount === null) {
+      if (guildAnyCount === null) {
         const created = await prisma.guild.count({ where: { creatorId: userId } });
         const member = await prisma.guildMember.count({ where: { userId } });
-        guildCount = created + member;
+        guildAnyCount = created + member;
       }
-      unlocked = guildCount >= 1;
+      unlocked = guildAnyCount >= 1;
     }
     // 10. Social (Friends & Followers)
     else if (name.includes('social') || name.includes('sociable') || name.includes('seguidor')) {

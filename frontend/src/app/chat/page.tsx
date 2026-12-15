@@ -861,7 +861,7 @@ function MessengerContent() {
   });
 
   return (
-    <div className="container" style={{ maxWidth: '1240px', paddingTop: '16px', paddingBottom: '0', height: 'calc(100vh - 90px)', display: 'flex', flexDirection: 'column' }}>
+    <div className="container" style={{ maxWidth: '100%', paddingTop: '16px', paddingBottom: '0', height: 'calc(100vh - 90px)', display: 'flex', flexDirection: 'column' }}>
       {/* Header */}
       <div style={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
