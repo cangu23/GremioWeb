@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { useToast } from '@/lib/ToastContext';
 import { apiFetch } from '@/lib/api';
 import { useSocketMedia } from '@/lib/hooks/useSocketMedia';
+import { downloadAdventurerCard } from '@/lib/adventurer-card';
 import ImageCropperModal from '@/components/ui/ImageCropperModal';
 import { FourPointStar, Sparkles, Shield, Award, Check } from '@/components/ui/Icons';
 
@@ -31,6 +32,7 @@ export default function InscripcionPage() {
 
   const [step, setStep] = useState<'form' | 'card'>('form');
   const [submitting, setSubmitting] = useState(false);
+  const [downloadingCard, setDownloadingCard] = useState(false);
   const [cardTilt, setCardTilt] = useState({ x: 0, y: 0 });
 
   // Cropper states
@@ -132,155 +134,28 @@ export default function InscripcionPage() {
     setCardTilt({ x: 0, y: 0 });
   };
 
-  // Descarga del Carnet en alta resolución usando Canvas
-  const handleDownloadCard = () => {
-    const canvas = document.createElement('canvas');
-    const width = 800;
-    const height = 1200;
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // Fondo cósmico
-    const bgGrad = ctx.createLinearGradient(0, 0, width, height);
-    bgGrad.addColorStop(0, '#0f0c1f');
-    bgGrad.addColorStop(0.5, '#191533');
-    bgGrad.addColorStop(1, '#0b0914');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, width, height);
-
-    // Borde exterior dorado
-    ctx.strokeStyle = 'rgba(232, 199, 122, 0.7)';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(25, 25, width - 50, height - 50);
-
-    // Borde interior fino
-    ctx.strokeStyle = 'rgba(232, 199, 122, 0.3)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(36, 36, width - 72, height - 72);
-
-    // Encabezado
-    ctx.fillStyle = '#E8C77A';
-    ctx.font = 'bold 32px Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('✦ GREMIO ESTELAR ✦', width / 2, 110);
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-    ctx.font = '600 16px sans-serif';
-    ctx.fillText('CARNET OFICIAL DE AVENTURERO', width / 2, 145);
-
-    // Retrato / Avatar
-    const avatarImg = new Image();
-    avatarImg.crossOrigin = 'anonymous';
-    avatarImg.onload = () => {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(width / 2, 330, 140, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(avatarImg, width / 2 - 140, 190, 280, 280);
-      ctx.restore();
-
-      // Marco dorado del avatar
-      ctx.beginPath();
-      ctx.arc(width / 2, 330, 140, 0, Math.PI * 2);
-      ctx.strokeStyle = '#E8C77A';
-      ctx.lineWidth = 8;
-      ctx.stroke();
-
-      renderCardDetails();
-    };
-
-    avatarImg.onerror = () => {
-      // Placeholder si no carga la imagen
-      ctx.beginPath();
-      ctx.arc(width / 2, 330, 140, 0, Math.PI * 2);
-      ctx.fillStyle = '#8b5cf6';
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 90px sans-serif';
-      ctx.fillText((displayName || username).charAt(0).toUpperCase(), width / 2, 365);
-      renderCardDetails();
-    };
-
-    avatarImg.src = avatarUrl || 'https://api.dicebear.com/7.x/identicon/png?seed=' + username;
-
-    const renderCardDetails = () => {
-      // Nombre del aventurero
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 44px Georgia, serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(displayName || username, width / 2, 540);
-
-      // Handle
-      ctx.fillStyle = '#E8C77A';
-      ctx.font = 'bold 22px sans-serif';
-      ctx.fillText(`@${username}`, width / 2, 580);
-
-      // Rango
-      ctx.fillStyle = 'rgba(139, 92, 246, 0.25)';
-      ctx.fillRect(width / 2 - 180, 620, 360, 48);
-      ctx.strokeStyle = '#8b5cf6';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(width / 2 - 180, 620, 360, 48);
-
-      ctx.fillStyle = '#c084fc';
-      ctx.font = 'bold 18px sans-serif';
-      ctx.fillText('★ INICIADO DE LAS ESTRELLAS', width / 2, 652);
-
-      // Lema
-      if (bio) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-        ctx.font = 'italic 20px Georgia, serif';
-        ctx.fillText(`"${bio.slice(0, 65)}${bio.length > 65 ? '...' : ''}"`, width / 2, 730);
-      }
-
-      // Ficha Técnica
-      const cardId = `#GE-2026-${(user?.id || '0000').slice(-6).toUpperCase()}`;
-      const joinDate = new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-      ctx.font = '600 16px sans-serif';
-      ctx.fillText('REGISTRO:', 140, 840);
-      ctx.fillText('FECHA DE INGRESO:', 140, 885);
-      ctx.fillText('ESTADO:', 140, 930);
-
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 18px monospace';
-      ctx.fillText(cardId, width - 140, 840);
-      ctx.fillText(joinDate, width - 140, 885);
-      ctx.fillStyle = '#34D399';
-      ctx.fillText('ACTIVO Y RECONOCIDO', width - 140, 930);
-
-      // Sello Dorado
-      ctx.save();
-      ctx.translate(width / 2, 1070);
-      ctx.beginPath();
-      ctx.arc(0, 0, 55, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(212, 175, 55, 0.15)';
-      ctx.fill();
-      ctx.strokeStyle = '#E8C77A';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#E8C77A';
-      ctx.font = 'bold 13px sans-serif';
-      ctx.fillText('✦ SELLO OFICIAL ✦', 0, -6);
-      ctx.font = 'bold 11px sans-serif';
-      ctx.fillText('GREMIO ESTELAR', 0, 14);
-      ctx.restore();
-
-      // Disparar descarga
-      const link = document.createElement('a');
-      link.download = `Carnet-GremioEstelar-${username}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
+  // Descarga del Carnet en alta resolución (Grimorio Real Oscuro)
+  const handleDownloadCard = async () => {
+    if (downloadingCard) return;
+    setDownloadingCard(true);
+    try {
+      await downloadAdventurerCard({
+        displayName: displayName || username,
+        username,
+        bio,
+        avatarUrl,
+        userId: user?.id,
+        joinDate: user?.createdAt,
+      });
       showToast('¡Carnet de Aventurero descargado!', 'success');
-    };
+    } catch (err: unknown) {
+      showToast(
+        `No se pudo generar el carnet: ${err instanceof Error ? err.message : 'Error desconocido'}`,
+        'error'
+      );
+    } finally {
+      setDownloadingCard(false);
+    }
   };
 
   if (isLoading || !user) {
@@ -790,6 +665,7 @@ export default function InscripcionPage() {
               <button
                 type="button"
                 onClick={handleDownloadCard}
+                disabled={downloadingCard}
                 style={{
                   flex: 1,
                   padding: '12px 16px',
@@ -799,7 +675,8 @@ export default function InscripcionPage() {
                   color: '#E8C77A',
                   fontSize: '0.85rem',
                   fontWeight: 700,
-                  cursor: 'pointer',
+                  cursor: downloadingCard ? 'wait' : 'pointer',
+                  opacity: downloadingCard ? 0.75 : 1,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -807,7 +684,7 @@ export default function InscripcionPage() {
                   transition: 'all 0.2s ease',
                 }}
               >
-                📥 Descargar Carnet
+                {downloadingCard ? '⏳ Generando Carnet...' : '📥 Descargar Carnet'}
               </button>
 
               <button
