@@ -41,17 +41,19 @@ const prisma = databaseUrl
 // Test database connection on startup.
 // In production, a failed connection is fatal (fail-fast): booting without a
 // reachable DB would leave the API returning 500s on every query.
-prisma.$connect()
-  .then(() => {
-    log.info('Database connection established successfully');
-  })
-  .catch((err: Error) => {
-    log.error(`Database connection failed: ${err.message}`);
-    if (isProduction) {
-      log.error('❌ Refusing to start in production with an unreachable database.');
-      process.exit(1);
-    }
-  });
+if (!(process.env.NODE_ENV === 'test' && !databaseUrl)) {
+  prisma.$connect()
+    .then(() => {
+      log.info('Database connection established successfully');
+    })
+    .catch((err: Error) => {
+      log.error(`Database connection failed: ${err.message}`);
+      if (isProduction) {
+        log.error('❌ Refusing to start in production with an unreachable database.');
+        process.exit(1);
+      }
+    });
+}
 
 /* ========================================================
  * REGLA DE ESQUEMA Y SEED (fuente única)

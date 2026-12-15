@@ -47,6 +47,56 @@ export function normalizeMediaUrl(url?: string | null): string {
   return trimmed;
 }
 
+const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+};
+
+export function detectImageMime(buffer: Buffer, fallback?: string): { mime: string; ext: string } {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { mime: 'image/jpeg', ext: 'jpg' };
+  }
+  if (
+    buffer.length >= 4 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return { mime: 'image/png', ext: 'png' };
+  }
+  if (
+    buffer.length >= 4 &&
+    buffer[0] === 0x47 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x38
+  ) {
+    return { mime: 'image/gif', ext: 'gif' };
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer[0] === 0x52 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x46 &&
+    buffer[8] === 0x57 &&
+    buffer[9] === 0x45 &&
+    buffer[10] === 0x42 &&
+    buffer[11] === 0x50
+  ) {
+    return { mime: 'image/webp', ext: 'webp' };
+  }
+
+  if (fallback && ALLOWED_IMAGE_MIME_TO_EXT[fallback]) {
+    return { mime: fallback, ext: ALLOWED_IMAGE_MIME_TO_EXT[fallback] };
+  }
+
+  return { mime: 'image/jpeg', ext: 'jpg' };
+}
+
 /**
  * Send a buffer to the Python Media Engine for optimization + R2 upload.
  * Falls back to local Sharp processing + Cloudinary if the engine is unreachable.
@@ -58,15 +108,17 @@ export async function optimizeImage(
     maxWidth?: number;
     quality?: number;
     keepAnimation?: boolean;
+    mimeType?: string;
   }
 ): Promise<OptimizeResult> {
-  const { folder, maxWidth = 1200, quality = 80, keepAnimation = true } = options;
+  const { folder, maxWidth = 1200, quality = 80, keepAnimation = true, mimeType } = options;
 
   try {
+    const { mime, ext } = detectImageMime(buffer, mimeType);
     const formData = new FormData();
     // Node.js Blob accepts Uint8Array (Buffer extends Uint8Array)
-    const blob = new Blob([buffer as unknown as BlobPart], { type: 'application/octet-stream' });
-    formData.append('image', blob, 'upload');
+    const blob = new Blob([buffer as unknown as BlobPart], { type: mime });
+    formData.append('image', blob, `upload.${ext}`);
     formData.append('folder', folder);
     formData.append('max_width', String(maxWidth));
     formData.append('quality', String(quality));

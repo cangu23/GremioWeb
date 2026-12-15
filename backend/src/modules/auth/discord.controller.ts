@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 import * as DiscordService from './discord.service';
 import { linkDiscordAccount } from '../ecosystem/discord-link.service';
 import { getRefreshCookieOptions } from './auth.controller';
@@ -92,7 +93,7 @@ export const handleDiscordCallback = async (req: Request, res: Response, next: N
       return res.redirect(`${env.FRONTEND_URL}/login?error=${encodeURIComponent('Error de validación CSRF en Discord (state inválido)')}`);
     }
 
-    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress;
+    const clientIp = req.ip || req.socket.remoteAddress;
     const authResponse = await DiscordService.authenticateWithDiscord(code as string, getRedirectUri(), ref, clientIp, rememberMe);
 
     // Set refresh token using unified secure cookie options
@@ -123,7 +124,13 @@ export const redirectToDiscordConnect = (req: Request, res: Response) => {
   const isProduction = process.env.NODE_ENV === 'production';
   const isSecure = isProduction || req.secure || req.headers['x-forwarded-proto'] === 'https';
 
-  res.cookie('discord_connect_state', JSON.stringify({ state, userId }), {
+  const signedStateToken = jwt.sign(
+    { state, userId, purpose: 'discord_connect' },
+    env.JWT_ACCESS_SECRET,
+    { expiresIn: '10m' }
+  );
+
+  res.cookie('discord_connect_state', signedStateToken, {
     httpOnly: true,
     secure: isSecure,
     sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
@@ -160,14 +167,23 @@ export const handleDiscordConnectCallback = async (req: Request, res: Response) 
       return res.redirect(`${env.FRONTEND_URL}/settings?error=state_missing`);
     }
 
-    let parsedState: { state: string; userId: string };
+    let parsedState: { state: string; userId: string; purpose?: string };
     try {
-      parsedState = JSON.parse(rawState);
+      parsedState = jwt.verify(rawState, env.JWT_ACCESS_SECRET) as {
+        state: string;
+        userId: string;
+        purpose?: string;
+      };
     } catch {
       return res.redirect(`${env.FRONTEND_URL}/settings?error=state_invalid`);
     }
 
-    if (!state || state !== parsedState.state || !parsedState.userId) {
+    if (
+      parsedState.purpose !== 'discord_connect' ||
+      !state ||
+      state !== parsedState.state ||
+      !parsedState.userId
+    ) {
       return res.redirect(`${env.FRONTEND_URL}/settings?error=state_mismatch`);
     }
 

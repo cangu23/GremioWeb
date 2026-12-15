@@ -41,14 +41,19 @@ const nextConfig = {
   images: {
     formats: ['image/avif', 'image/webp'],
     remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '**',
-      },
-      {
-        protocol: 'http',
-        hostname: '**',
-      },
+      { protocol: 'https', hostname: 'res.cloudinary.com' },
+      { protocol: 'https', hostname: '*.r2.dev' },
+      { protocol: 'https', hostname: '*.r2.cloudflarestorage.com' },
+      { protocol: 'https', hostname: 'cdn.discordapp.com' },
+      { protocol: 'https', hostname: 'lh3.googleusercontent.com' },
+      { protocol: 'https', hostname: 'gremioestelar.com' },
+      { protocol: 'https', hostname: '*.gremioestelar.com' },
+      { protocol: 'https', hostname: 'gremioweb.onrender.com' },
+      { protocol: 'https', hostname: 'gremioweb-hnq1.onrender.com' },
+      { protocol: 'https', hostname: 'static-cdn.jtvnw.net' },
+      { protocol: 'https', hostname: 'yt3.ggpht.com' },
+      { protocol: 'http', hostname: 'localhost' },
+      { protocol: 'http', hostname: '127.0.0.1' },
     ],
   },
 

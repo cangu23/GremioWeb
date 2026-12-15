@@ -130,7 +130,7 @@ const limiter = rateLimit({
   skip: (req) =>
     req.method === 'OPTIONS' ||
     (req.method === 'GET' && req.path.startsWith('/notifications')) ||
-    req.path.startsWith('/api/auth/'),
+    req.path.startsWith('/auth/'),
   message: {
     status: 'error',
     message: 'Demasiadas solicitudes. Intenta de nuevo en 15 minutos.',
@@ -221,7 +221,7 @@ app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
     return res.status(400).json({ status: 'error', message: 'JSON inválido en el cuerpo de la petición' });
   }
   if ((err as any)?.type === 'entity.too.large') {
-    return res.status(413).json({ status: 'error', message: 'El cuerpo de la petición supera el límite permitido (10MB)' });
+    return res.status(413).json({ status: 'error', message: 'El cuerpo de la petición supera el límite permitido (2MB)' });
   }
   if (err instanceof SyntaxError && (err as any)?.status === 400 && 'body' in err) {
     return res.status(400).json({ status: 'error', message: 'JSON inválido en el cuerpo de la petición' });
@@ -243,13 +243,16 @@ app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
     });
   }
 
+  const isProd = process.env.NODE_ENV === 'production';
   const errorMessage = err.message || 'Internal server error';
-  res.setHeader('X-Error-Message', errorMessage.replace(/[\r\n]+/g, ' '));
+  if (!isProd) {
+    res.setHeader('X-Error-Message', errorMessage.replace(/[\r\n]+/g, ' '));
+  }
 
   return res.status(500).json({
     status: 'error',
-    message: errorMessage,
-    ...(process.env.NODE_ENV !== 'production' ? { stack: err.stack } : {}),
+    message: isProd ? 'Error interno del servidor' : errorMessage,
+    ...(!isProd ? { stack: err.stack } : {}),
   });
 });
 

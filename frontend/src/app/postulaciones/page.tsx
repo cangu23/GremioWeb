@@ -2,7 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/AuthContext';
 import { apiFetch } from '@/lib/api';
 import { useToast } from '@/lib/ToastContext';
@@ -48,7 +48,7 @@ export default function PostulacionesPage() {
 
   const configs = getAllApplicationConfigs();
 
-  const loadMyRequests = async () => {
+  const loadMyRequests = useCallback(async () => {
     if (!user) return;
     setLoadingMyRequests(true);
     try {
@@ -61,11 +61,11 @@ export default function PostulacionesPage() {
     } finally {
       setLoadingMyRequests(false);
     }
-  };
+  }, [user]);
 
   useEffect(() => {
     loadMyRequests();
-  }, [user]);
+  }, [loadMyRequests]);
 
   useEffect(() => {
     if (user && !displayName) {
@@ -751,7 +751,7 @@ export default function PostulacionesPage() {
                           fontSize: '0.95rem', color: '#e4e4e7', fontStyle: 'italic',
                           lineHeight: 1.6, margin: 0, padding: '0 12px',
                         }}>
-                          "{activeRole.pledge}"
+                          &ldquo;{activeRole.pledge}&rdquo;
                         </p>
                       </div>
 

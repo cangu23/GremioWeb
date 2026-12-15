@@ -1,6 +1,7 @@
 import prisma from '../../database/prisma';
 
 let isTableInitialized = false;
+const DISCORD_LINK_BONUS_REASON = 'DISCORD_LINK_BONUS';
 
 /**
  * Asegura que la tabla cuentas_vinculadas exista en la base de datos
@@ -87,6 +88,12 @@ export async function linkDiscordAccount(
     SELECT discord_id FROM cuentas_vinculadas WHERE gremio_user_id = ${userId} LIMIT 1
   `;
   const isFirstTime = !existing || existing.length === 0;
+  const previousBonus = isFirstTime
+    ? await prisma.stardustTransaction.findFirst({
+        where: { userId, reason: DISCORD_LINK_BONUS_REASON },
+        select: { id: true },
+      })
+    : { id: 'already_linked' };
 
   // Limpiar posibles registros huérfanos con ese mismo discordId o userId
   await prisma.$executeRaw`
@@ -100,12 +107,21 @@ export async function linkDiscordAccount(
     VALUES (${discordId}, ${discordUsername}, ${userId}, ${effectivePlan}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
   `;
 
-  // Otorgar bono de bienvenida de 150 Stardust si es su primera vez
-  if (isFirstTime) {
-    await prisma.user.update({
-      where: { id: userId },
-      data: { stardust: { increment: 150 } },
-    });
+  // Otorgar bono de bienvenida de 150 Stardust solo una vez en la historia de la cuenta
+  if (isFirstTime && !previousBonus) {
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: userId },
+        data: { stardust: { increment: 150 } },
+      }),
+      prisma.stardustTransaction.create({
+        data: {
+          userId,
+          amount: 150,
+          reason: DISCORD_LINK_BONUS_REASON,
+        },
+      }),
+    ]);
   }
 
   return {

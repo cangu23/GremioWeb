@@ -49,3 +49,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 *.egg-info/
+
+# Local machine scripts
+amd-overscan.ps1
+warm-lg.ps1
+warm-lg-startup.cmd

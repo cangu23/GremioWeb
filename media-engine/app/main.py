@@ -46,8 +46,8 @@ app = FastAPI(
 # CORS — allow the Express backend to call this service
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Internal service, safe to allow all
-    allow_credentials=True,
+    allow_origins=["*"],  # Internal service, auth uses X-Internal-Token header
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

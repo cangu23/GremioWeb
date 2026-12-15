@@ -189,7 +189,7 @@ export default function AdminDashboardPage() {
       setStats(statsData);
       setActivity(activityData);
     }).catch(console.error).finally(() => setLoading(false));
-  }, []);
+  }, [fetchBotsStatus]);
 
   if (loading) {
     return (

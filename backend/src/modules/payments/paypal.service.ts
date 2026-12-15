@@ -9,7 +9,8 @@ const PAYPAL_SANDBOX_BASE = 'https://api-m.sandbox.paypal.com';
 const PAYPAL_LIVE_BASE = 'https://api-m.paypal.com';
 
 const getPayPalBaseUrl = () => {
-  return process.env.PAYPAL_MODE === 'live' ? PAYPAL_LIVE_BASE : PAYPAL_SANDBOX_BASE;
+  const mode = (process.env.PAYPAL_MODE || 'sandbox').trim().toLowerCase();
+  return mode === 'live' ? PAYPAL_LIVE_BASE : PAYPAL_SANDBOX_BASE;
 };
 
 /**
@@ -561,6 +562,9 @@ export const capturePayPalOrder = async (orderId: string, clientTxId: string, db
   // rechazarla aquí (además del guard atómico en processPayPalPayment).
   if (!txLog.message.startsWith('PAYPAL_PENDING:')) {
     throw new AppError('Esta transacción ya fue procesada', 409);
+  }
+  if (txLog.message !== `PAYPAL_PENDING:${clientTxId}`) {
+    throw new AppError('La transacción no coincide con el identificador indicado', 400);
   }
 
   const payload = JSON.parse(txLog.context);

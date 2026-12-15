@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import env, { isOriginAllowed } from '../config/env';
 import prisma from '../database/prisma';
 import * as NotificationsService from '../modules/notifications/notifications.service';
-import { sanitizeMessage, isValidCuid, createSocketRateLimiter } from '../utils/sanitize';
+import { sanitizeMessage, isValidCuid, isValidImageUrl, createSocketRateLimiter } from '../utils/sanitize';
 import { hasAnyRole } from '@gremio-estelar/shared';
 
 interface AuthenticatedSocket extends Socket {
@@ -388,6 +388,8 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Handle guild typing events
     socket.on('guild:typing', (data: { guildId: string; channelId: string; isTyping: boolean }) => {
+      if (!data?.guildId || !isValidCuid(data.guildId)) return;
+      if (!(socket.data.guilds as Set<string> | undefined)?.has(data.guildId)) return;
       if (!typingLimiter.allow(userId)) return; // silencioso: evento efímero
       socket.to(`guild:${data.guildId}`).emit('guild:typing', {
         userId,
@@ -407,9 +409,19 @@ export const createSocketServer = (httpServer: HttpServer) => {
       }
       // Validate IDs
       if (!isValidCuid(data.guildId) || !isValidCuid(data.channelId)) return;
+      // Validate optional imageUrl
+      let cleanImageUrl: string | undefined;
+      if (data.imageUrl !== undefined && data.imageUrl !== null && String(data.imageUrl).trim() !== '') {
+        const candidate = String(data.imageUrl).trim();
+        if (!isValidImageUrl(candidate)) {
+          socket.emit('guild:error', { message: 'URL de imagen inválida.' });
+          return;
+        }
+        cleanImageUrl = candidate;
+      }
       // Sanitize content
       const content = data.content ? sanitizeMessage(data.content, 2000) : null;
-      if (!content && !data.imageUrl) return;
+      if (!content && !cleanImageUrl) return;
 
       try {
         // Verify membership
@@ -437,7 +449,7 @@ export const createSocketServer = (httpServer: HttpServer) => {
             guildId: data.guildId,
             userId,
             content: content || '',
-            imageUrl: data.imageUrl,
+            imageUrl: cleanImageUrl,
           },
           include: {
             user: {
@@ -475,6 +487,7 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Handle guild message deletion
     socket.on('guild:delete-message', async (data: { messageId: string; guildId: string; channelId: string }) => {
+      if (!data?.messageId || !isValidCuid(data.messageId)) return;
       try {
         const message = await prisma.guildChannelMessage.findUnique({ where: { id: data.messageId } });
         if (!message) {
@@ -494,9 +507,9 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
         // Nombre unificado con el del camino REST (channels.service) y con el
         // que escucha la página de gremios: `guild:message:deleted`.
-        io.to(`guild:${data.guildId}`).emit('guild:message:deleted', {
-          messageId: data.messageId,
-          channelId: data.channelId,
+        io.to(`guild:${message.guildId}`).emit('guild:message:deleted', {
+          messageId: message.id,
+          channelId: message.channelId,
         });
       } catch (err) {
         console.error('[Socket] Error deleting guild message:', err);
@@ -506,6 +519,7 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Handle DM deletion (owned or admin)
     socket.on('dm:delete-message', async (data: { messageId: string }) => {
+      if (!data?.messageId || !isValidCuid(data.messageId)) return;
       try {
         const message = await prisma.directMessage.findUnique({ where: { id: data.messageId } });
         if (!message) {
@@ -538,12 +552,6 @@ export const createSocketServer = (httpServer: HttpServer) => {
       if (removeGlobalUser(userId)) {
         socket.broadcast.emit('user:offline', { userId });
       }
-
-      // Clean up rate limiter entries
-      messageLimiter.remove(userId);
-      reactionLimiter.remove(userId);
-      readLimiter.remove(userId);
-      typingLimiter.remove(userId);
 
       // Remove user from all guilds they were in
       const guilds = socket.data.guilds as Set<string> | undefined;

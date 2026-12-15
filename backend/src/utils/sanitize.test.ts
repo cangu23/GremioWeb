@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { sanitizeMessage, isValidCuid, createSocketRateLimiter } from './sanitize';
+import { sanitizeMessage, isValidCuid, isValidImageUrl, createSocketRateLimiter } from './sanitize';
 
 describe('sanitizeMessage', () => {
   it('returns empty string for null, undefined or empty input', () => {
@@ -52,6 +52,23 @@ describe('isValidCuid', () => {
     expect(isValidCuid('cShort')).toBe(false);
     expect(isValidCuid('')).toBe(false);
     expect(isValidCuid(null as any)).toBe(false);
+  });
+});
+
+describe('isValidImageUrl', () => {
+  it('accepts safe /uploads/ paths and http(s) URLs', () => {
+    expect(isValidImageUrl('/uploads/guild/img.webp')).toBe(true);
+    expect(isValidImageUrl('https://res.cloudinary.com/demo/image/upload/sample.webp')).toBe(true);
+    expect(isValidImageUrl('http://localhost:4000/uploads/a.png')).toBe(true);
+  });
+
+  it('rejects dangerous protocols, path traversal, and oversized URLs', () => {
+    expect(isValidImageUrl('javascript:alert(1)')).toBe(false);
+    expect(isValidImageUrl('data:image/svg+xml,<svg></svg>')).toBe(false);
+    expect(isValidImageUrl('/uploads/../etc/passwd')).toBe(false);
+    expect(isValidImageUrl('/uploads/..\\secret.png')).toBe(false);
+    expect(isValidImageUrl(`https://example.com/${'a'.repeat(2040)}`)).toBe(false);
+    expect(isValidImageUrl('')).toBe(false);
   });
 });
 

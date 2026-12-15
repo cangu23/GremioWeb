@@ -43,9 +43,9 @@ services:
       - key: JWT_REFRESH_SECRET
         sync: false
       - key: JWT_ACCESS_EXPIRES_IN
-        value: "15m"
+        value: "1h"
       - key: JWT_REFRESH_EXPIRES_IN
-        value: "7d"
+        value: "365d"
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

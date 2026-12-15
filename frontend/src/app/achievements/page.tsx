@@ -272,7 +272,7 @@ function AchievementsContent() {
                     }}
                   >
                     {ach.iconUrl ? (
-                      <Image src={ach.iconUrl} alt="" width={30} height={30} style={{ width: '30px', height: '30px' }} />
+                      <Image src={ach.iconUrl} alt="" width={30} height={30} unoptimized style={{ width: '30px', height: '30px' }} />
                     ) : (
                       getCategoryIcon(ach.category)
                     )}

@@ -53,12 +53,14 @@ function HomeContent() {
     feedMode, setFeedMode, switchFeedMode, filterTag, setFilterTag, setPage, loadMore, handleLike,
   } = usePosts({ user, initialTag: tagFromUrl });
 
+  const prevUrlTagRef = useRef<string | null>(tagFromUrl);
   useEffect(() => {
     const currentTag = searchParams?.get('tag') || null;
-    if (currentTag !== filterTag) {
+    if (currentTag !== prevUrlTagRef.current) {
+      prevUrlTagRef.current = currentTag;
       setFilterTag(currentTag);
     }
-  }, [searchParams]);
+  }, [searchParams, setFilterTag]);
 
   const [newPostsQueue, setNewPostsQueue] = useState<any[]>([]);
   const [followingMap, setFollowingMap] = useState<Record<string, boolean>>({});

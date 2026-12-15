@@ -47,7 +47,7 @@ export const register = async (
   next: NextFunction
 ) => {
   try {
-    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress;
+    const clientIp = req.ip || req.socket.remoteAddress;
     await AuthService.register(req.body, clientIp);
     const rememberMe = req.body?.rememberMe !== false;
     const { refreshToken, ...authResponse } = await AuthService.login({

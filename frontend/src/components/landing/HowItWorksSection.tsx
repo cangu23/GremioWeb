@@ -168,7 +168,7 @@ export default function HowItWorksSection() {
                     border: '1px solid rgba(139,92,246,0.25)',
                   }}
                 >
-                  // 01
+                  {'// 01'}
                 </span>
               </div>
 
@@ -273,7 +273,7 @@ export default function HowItWorksSection() {
                   <div style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' }}>
                     <span>Christend Guren</span>
                     <span style={{ fontSize: '0.72rem', color: 'rgba(239,68,68,0.9)', fontWeight: 600 }}>
-                      // 紅蓮 竜巻
+                      {'// 紅蓮 竜巻'}
                     </span>
                   </div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '1px' }}>
@@ -403,7 +403,7 @@ export default function HowItWorksSection() {
                     border: '1px solid rgba(56,189,248,0.25)',
                   }}
                 >
-                  // 02
+                  {'// 02'}
                 </span>
               </div>
 
@@ -679,7 +679,7 @@ export default function HowItWorksSection() {
                     border: '1px solid rgba(245,158,11,0.25)',
                   }}
                 >
-                  // 03
+                  {'// 03'}
                 </span>
               </div>
 

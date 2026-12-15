@@ -751,7 +751,7 @@ export default function InscripcionPage() {
                   lineHeight: 1.4,
                   border: '1px solid rgba(255, 255, 255, 0.05)',
                 }}>
-                  "{bio}"
+                  &ldquo;{bio}&rdquo;
                 </div>
               )}
 

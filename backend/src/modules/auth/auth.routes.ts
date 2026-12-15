@@ -64,6 +64,24 @@ const passwordResetLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Rate limiter para flujos OAuth de Discord: máx 30 intentos cada 15 min
+const oauthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { message: 'Demasiados intentos de autenticación con Discord. Inténtalo de nuevo en 15 minutos.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Rate limiter para verificación de licencia de Estelar Forge: máx 30 intentos cada 15 min
+const verifyLicenseLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { message: 'Demasiadas verificaciones de licencia. Inténtalo de nuevo en unos minutos.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // All routes in this file are prefixed with /api/auth
 
 router.post('/login', loginLimiter, validateRequest(loginSchema), AuthController.login);
@@ -82,13 +100,13 @@ router.post('/redeem-code', authenticate, redeemLimiter, validateRequest(redeemC
 router.post('/google', loginLimiter, GoogleController.googleLogin);
 
 // Discord OAuth
-router.get('/discord', DiscordController.redirectToDiscord);
-router.get('/discord/callback', DiscordController.handleDiscordCallback);
-router.get('/discord/connect', authenticate, DiscordController.redirectToDiscordConnect);
-router.get('/discord/connect/callback', DiscordController.handleDiscordConnectCallback);
+router.get('/discord', oauthLimiter, DiscordController.redirectToDiscord);
+router.get('/discord/callback', oauthLimiter, DiscordController.handleDiscordCallback);
+router.get('/discord/connect', oauthLimiter, authenticate, DiscordController.redirectToDiscordConnect);
+router.get('/discord/connect/callback', oauthLimiter, DiscordController.handleDiscordConnectCallback);
 
 // Token exclusivo para aplicación de escritorio Estelar Forge (requiere cuenta del gremio activa y rol de creador)
 router.post('/desktop-token', authenticate, AuthController.createDesktopToken);
-router.post('/verify-license', AuthController.verifyLicense);
+router.post('/verify-license', verifyLicenseLimiter, AuthController.verifyLicense);
 
 export default router;

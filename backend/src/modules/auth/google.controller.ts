@@ -10,7 +10,7 @@ export const googleLogin = async (req: Request, res: Response, next: NextFunctio
       return res.status(400).json({ status: 'error', message: 'Google credential is required' });
     }
 
-    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress;
+    const clientIp = req.ip || req.socket.remoteAddress;
     const authResponse = await GoogleService.authenticateWithGoogle(credential, ref, clientIp, rememberMe);
 
     // Set refresh token using unified secure cookie options

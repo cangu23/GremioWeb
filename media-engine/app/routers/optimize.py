@@ -62,12 +62,6 @@ async def optimize(
     if not ALLOWED_FOLDER_PATTERN.match(clean_folder):
         clean_folder = "general"
 
-    # Validate MIME type
-    if image.content_type not in (
-        "image/jpeg", "image/png", "image/webp", "image/gif",
-    ):
-        raise HTTPException(status_code=400, detail=f"Unsupported format: {image.content_type}")
-
     # Read the file
     file_bytes = await image.read()
     original_size = len(file_bytes)
@@ -78,6 +72,16 @@ async def optimize(
     # Check file size limit (5MB)
     if original_size > 5 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File exceeds 5MB limit")
+
+    # Validate MIME type (or infer from magic bytes when sent as octet-stream)
+    allowed_mimes = ("image/jpeg", "image/png", "image/webp", "image/gif")
+    if image.content_type not in allowed_mimes:
+        if image.content_type in (None, "", "application/octet-stream"):
+            info = get_image_info(file_bytes)
+            if info.get("format") not in ("JPEG", "PNG", "WEBP", "GIF"):
+                raise HTTPException(status_code=400, detail=f"Unsupported format: {image.content_type}")
+        else:
+            raise HTTPException(status_code=400, detail=f"Unsupported format: {image.content_type}")
 
     # Process the image
     try:

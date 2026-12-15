@@ -138,6 +138,7 @@ async function handleUpload(
       keepAnimation: isGif && options.keepAnimation !== false,
       maxWidth: options.maxWidth,
       quality: options.quality,
+      mimeType: req.file.mimetype,
     });
 
     if (result.status === 'ok' && result.url) {
@@ -224,6 +225,11 @@ export const handleUploadStatus = async (req: Request, res: Response, next: Next
     const upload = pendingUploads.get(id);
     if (!upload) {
       res.status(404).json({ status: 'error', message: 'Upload no encontrado.' });
+      return;
+    }
+    const requesterId = (req as any).user?.id;
+    if (upload.userId && requesterId && upload.userId !== requesterId) {
+      res.status(403).json({ status: 'error', message: 'No tienes permiso para ver este upload.' });
       return;
     }
     res.json(upload);

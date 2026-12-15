@@ -1139,7 +1139,7 @@ function UserSettings() {
             {/* 1. Aura & Resplandor */}
             <div className="glass" style={{ padding: '22px', borderRadius: '16px' }}>
               <div style={{ fontSize: '0.7rem', letterSpacing: '0.1em', fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', marginBottom: '4px' }}>
-                // 01 AURA & ILLUMINATION
+                {'// 01 AURA & ILLUMINATION'}
               </div>
               <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fff', marginBottom: '6px' }}>
                 Aura & Resplandor Perimetral
@@ -1214,7 +1214,7 @@ function UserSettings() {
             <div className="glass" style={{ padding: '22px', borderRadius: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
                 <div style={{ fontSize: '0.7rem', letterSpacing: '0.1em', fontWeight: 800, color: '#38bdf8', textTransform: 'uppercase' }}>
-                  // 02 CANVAS THEME
+                  {'// 02 CANVAS THEME'}
                 </div>
                 <span style={{ fontSize: '0.62rem', padding: '2px 8px', borderRadius: '6px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', fontWeight: 800 }}>
                   NOVA PRO+
@@ -1261,7 +1261,7 @@ function UserSettings() {
             {/* 3. Banner */}
             <div className="glass" style={{ padding: '22px', borderRadius: '16px' }}>
               <div style={{ fontSize: '0.7rem', letterSpacing: '0.1em', fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', marginBottom: '4px' }}>
-                // 03 HEADER DISPLAY
+                {'// 03 HEADER DISPLAY'}
               </div>
               <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fff', marginBottom: '6px' }}>
                 Banner de Cabecera
@@ -1311,7 +1311,7 @@ function UserSettings() {
             <div className="glass" style={{ padding: '22px', borderRadius: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
                 <div style={{ fontSize: '0.7rem', letterSpacing: '0.1em', fontWeight: 800, color: '#fbbf24', textTransform: 'uppercase' }}>
-                  // 04 COSMIC PARTICLES
+                  {'// 04 COSMIC PARTICLES'}
                 </div>
                 <span style={{ fontSize: '0.62rem', padding: '2px 8px', borderRadius: '6px', background: 'rgba(251, 191, 36, 0.15)', color: '#fbbf24', fontWeight: 800 }}>
                   STELLAR ELITE
@@ -1362,7 +1362,7 @@ function UserSettings() {
               color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '12px',
               textAlign: 'center'
             }}>
-              // VISTA PREVIA EN TIEMPO REAL
+              {'// VISTA PREVIA EN TIEMPO REAL'}
             </div>
 
             {/* Simulated Live Card */}
