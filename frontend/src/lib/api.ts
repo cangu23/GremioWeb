@@ -100,8 +100,35 @@ export const clearStoredSessionTokens = () => {
 // Set NEXT_PUBLIC_API_BASE_URL to '/api' for production, or the full URL for dev.
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '/api';
 
+// In-memory cache for GET requests
+const apiCache = new Map<string, { data: any; timestamp: number }>();
+const CACHE_TTL_MS = 15000; // 15 seconds cache
+
+export const clearApiCache = () => {
+  apiCache.clear();
+};
+
+function isJwtExpiringSoon(token: string, bufferSeconds = 30): boolean {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return true;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const json = atob(padded);
+    const payload = JSON.parse(json) as { exp?: number };
+    if (typeof payload.exp !== 'number') return false;
+    return Date.now() / 1000 >= payload.exp - bufferSeconds;
+  } catch {
+    return true;
+  }
+}
+
 export const setAccessToken = (token: string | null) => {
+  const changed = token !== currentAccessToken;
   currentAccessToken = token;
+  if (changed) {
+    clearApiCache();
+  }
   if (token) {
     authCooldownUntil = 0; // nueva sesión → reactivar peticiones
     if (typeof window !== 'undefined') {
@@ -211,18 +238,31 @@ export const notifyMissionsChanged = () => {
   }
 };
 
-// In-memory cache for GET requests
-const apiCache = new Map<string, { data: any; timestamp: number }>();
-const CACHE_TTL_MS = 15000; // 15 seconds cache
-
-export const clearApiCache = () => {
-  apiCache.clear();
-};
-
 export async function apiFetch<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const method = (options.method || 'GET').toUpperCase();
   const url = `${API_BASE_URL}${endpoint}`;
-  
+  const isAuthRoute = AUTH_ENDPOINTS.some(e => endpoint.startsWith(e));
+
+  // Sesión expirada recientemente: cortar antes de hacer red (los endpoints
+  // de auth quedan exentos para permitir volver a iniciar sesión).
+  if (Date.now() < authCooldownUntil && !isAuthRoute) {
+    throw new Error('Session expired');
+  }
+
+  // Asegurar que el access token esté fresco ANTES de leer caché o enviar la petición.
+  // Evita que rutas con `optionalAuth` (/posts, /comments, /reactions) respondan
+  // como anónimo (isLikedByMe: false) cuando el token expiró o aún se hidrata.
+  if (!isAuthRoute) {
+    if (refreshPromise) {
+      await refreshPromise;
+    } else if (
+      (currentAccessToken && isJwtExpiringSoon(currentAccessToken)) ||
+      (!currentAccessToken && getStoredRefreshToken())
+    ) {
+      await performRefresh();
+    }
+  }
+
   // Return cached response for GET requests if fresh
   if (method === 'GET' && apiCache.has(endpoint)) {
     const cached = apiCache.get(endpoint)!;
@@ -232,21 +272,9 @@ export async function apiFetch<T = any>(endpoint: string, options: RequestInit =
     apiCache.delete(endpoint);
   }
 
-  // Sesión expirada recientemente: cortar antes de hacer red (los endpoints
-  // de auth quedan exentos para permitir volver a iniciar sesión).
-  if (Date.now() < authCooldownUntil && !AUTH_ENDPOINTS.some(e => endpoint.startsWith(e))) {
-    throw new Error('Session expired');
-  }
-
   const headers = new Headers(options.headers || {});
   if (!headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
-  }
-  
-  // If no access token is set yet, but a refresh check is currently running (e.g. on page reload F5),
-  // wait for the refresh promise before making authenticated calls.
-  if (!currentAccessToken && refreshPromise && endpoint !== '/auth/refresh' && endpoint !== '/auth/login' && endpoint !== '/auth/register') {
-    await refreshPromise;
   }
 
   if (currentAccessToken) {

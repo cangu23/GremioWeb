@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { connectSocket, DM_EVENTS } from '@/lib/socket-client';
 import { apiFetch } from '@/lib/api';
 import { useRouter, useSearchParams } from 'next/navigation';
+import nextDynamic from 'next/dynamic';
 import Link from 'next/link';
 import ClientOnly from '@/lib/ClientOnly';
 import StickerPicker from '@/components/ui/StickerPicker';
@@ -17,6 +18,8 @@ import { playChime } from '@/lib/sfx';
 import { useToast } from '@/lib/ToastContext';
 import { getEffectivePlan, planMeetsOrExceeds } from '@gremio-estelar/shared';
 import type { Socket } from 'socket.io-client';
+
+const MediaLightbox = nextDynamic(() => import('@/components/posts/MediaLightbox'), { ssr: false });
 
 /* ─────────── Types ─────────── */
 
@@ -2183,17 +2186,11 @@ function MessengerContent() {
 
       {/* Lightbox Image View Modal */}
       {lightboxImage && (
-        <div
-          onClick={() => setLightboxImage(null)}
-          style={{
-            position: 'fixed', inset: 0, zIndex: 9999,
-            background: 'rgba(0,0,0,0.88)', backdropFilter: 'blur(12px)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: '20px', cursor: 'zoom-out',
-          }}
-        >
-          <img src={lightboxImage} alt="" style={{ maxWidth: '90vw', maxHeight: '90vh', borderRadius: '16px', objectFit: 'contain', boxShadow: '0 0 40px rgba(0,0,0,0.8)' }} />
-        </div>
+        <MediaLightbox
+          src={lightboxImage}
+          alt="Imagen del chat"
+          onClose={() => setLightboxImage(null)}
+        />
       )}
     </div>
   );

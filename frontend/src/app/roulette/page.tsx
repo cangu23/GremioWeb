@@ -683,21 +683,18 @@ function RouletteContent() {
                 const meta = PRIZE_META[prize.id] || { icon: '✦' };
                 const labelLines = getWheelLabelLines(prize.label);
 
-                // Position icon and text along the wedge bisector
-                const iconR = radius * 0.74;
-                const textR = radius * 0.48;
+                // Position icon and text radially along the wedge bisector
+                const iconR = radius * 0.84;
+                const textR = radius * 0.55;
 
                 const iconX = cx + iconR * Math.cos(radMid);
                 const iconY = cy + iconR * Math.sin(radMid);
                 const textX = cx + textR * Math.cos(radMid);
                 const textY = cy + textR * Math.sin(radMid);
 
-                // Tangential angle so text is never upside down for the user
-                let textRot = midAngle + 90;
-                const normRot = ((textRot % 360) + 360) % 360;
-                if (normRot > 90 && normRot < 270) {
-                  textRot = (textRot + 180) % 360;
-                }
+                // Radial angle so text stays upright and never collides with borders
+                const normMid = ((midAngle % 360) + 360) % 360;
+                const radialRot = normMid > 90 && normMid < 270 ? midAngle + 180 : midAngle;
 
                 return (
                   <g key={prize.id}>
@@ -714,14 +711,18 @@ function RouletteContent() {
                       y={iconY}
                       textAnchor="middle"
                       dominantBaseline="central"
-                      fontSize="20"
-                      transform={`rotate(${textRot}, ${iconX}, ${iconY})`}
+                      fill="#FFFFFF"
+                      stroke="rgba(0,0,0,0.45)"
+                      strokeWidth="1.5"
+                      paintOrder="stroke"
+                      fontSize="16"
+                      transform={`rotate(${radialRot}, ${iconX}, ${iconY})`}
                       style={{ userSelect: 'none', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.5))' }}
                     >
                       {meta.icon}
                     </text>
 
-                    {/* Clean Text Label (always upright and comfortably spaced) */}
+                    {/* Clean Text Label (radial, upright, high contrast) */}
                     {labelLines.length === 1 ? (
                       <text
                         x={textX}
@@ -729,13 +730,16 @@ function RouletteContent() {
                         textAnchor="middle"
                         dominantBaseline="central"
                         fill="#FFFFFF"
+                        stroke="rgba(0,0,0,0.6)"
+                        strokeWidth="2.5"
+                        strokeLinejoin="round"
+                        paintOrder="stroke"
                         fontSize="11"
                         fontWeight="800"
-                        transform={`rotate(${textRot}, ${textX}, ${textY})`}
+                        transform={`rotate(${radialRot}, ${textX}, ${textY})`}
                         style={{
                           userSelect: 'none',
                           fontFamily: 'system-ui, sans-serif',
-                          textShadow: '0 1px 4px rgba(0,0,0,0.95)',
                         }}
                       >
                         {labelLines[0]}
@@ -747,17 +751,20 @@ function RouletteContent() {
                         textAnchor="middle"
                         dominantBaseline="central"
                         fill="#FFFFFF"
+                        stroke="rgba(0,0,0,0.6)"
+                        strokeWidth="2.5"
+                        strokeLinejoin="round"
+                        paintOrder="stroke"
                         fontSize="9.5"
                         fontWeight="800"
-                        transform={`rotate(${textRot}, ${textX}, ${textY})`}
+                        transform={`rotate(${radialRot}, ${textX}, ${textY})`}
                         style={{
                           userSelect: 'none',
                           fontFamily: 'system-ui, sans-serif',
-                          textShadow: '0 1px 4px rgba(0,0,0,0.95)',
                         }}
                       >
-                        <tspan x={textX} dy="-6">{labelLines[0]}</tspan>
-                        <tspan x={textX} dy="13">{labelLines[1]}</tspan>
+                        <tspan x={textX} dy="-5">{labelLines[0]}</tspan>
+                        <tspan x={textX} dy="11">{labelLines[1]}</tspan>
                       </text>
                     )}
                   </g>
@@ -868,7 +875,7 @@ function RouletteContent() {
                 Premios y Probabilidades
               </h2>
               <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', background: 'rgba(255,255,255,0.05)', padding: '3px 8px', borderRadius: '6px' }}>
-                8 Recompensas
+                {prizes.length} Recompensas
               </span>
             </div>
 

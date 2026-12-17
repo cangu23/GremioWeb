@@ -9,9 +9,12 @@ import { connectSocket, getSocket } from '@/lib/socket-client';
 import ClientOnly from '@/lib/ClientOnly';
 import { useSocketMedia } from '@/lib/hooks/useSocketMedia';
 import { useParams, useRouter } from 'next/navigation';
+import nextDynamic from 'next/dynamic';
 import Link from 'next/link';
 import UserAvatar from '@/components/ui/UserAvatar';
 import type { Socket } from 'socket.io-client';
+
+const MediaLightbox = nextDynamic(() => import('@/components/posts/MediaLightbox'), { ssr: false });
 
 interface GuildMember {
   id: string;
@@ -1476,43 +1479,11 @@ function GuildDetailContent() {
 
       {/* Lightbox for full-size image */}
       {lightboxImage && (
-        <div
-          style={{
-            position: 'fixed', inset: 0, zIndex: 1000,
-            background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: '40px', cursor: 'zoom-out',
-            animation: 'fadeIn 0.2s ease',
-          }}
-          onClick={() => setLightboxImage(null)}
-        >
-          <img
-            src={lightboxImage}
-            alt="Imagen"
-            style={{
-              maxWidth: '90vw', maxHeight: '90vh',
-              borderRadius: '12px', objectFit: 'contain',
-              boxShadow: '0 24px 80px rgba(0,0,0,0.6)',
-              animation: 'scaleIn 0.25s ease',
-            }}
-            onClick={e => e.stopPropagation()}
-          />
-          <button
-            onClick={() => setLightboxImage(null)}
-            style={{
-              position: 'absolute', top: '20px', right: '20px',
-              background: 'rgba(0,0,0,0.5)', border: 'none',
-              color: 'white', fontSize: '1.5rem', cursor: 'pointer',
-              width: '40px', height: '40px', borderRadius: '50%',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'background 0.2s',
-            }}
-            onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.15)'; }}
-            onMouseLeave={e => { e.currentTarget.style.background = 'rgba(0,0,0,0.5)'; }}
-          >
-            ✕
-          </button>
-        </div>
+        <MediaLightbox
+          src={lightboxImage}
+          alt="Imagen del gremio"
+          onClose={() => setLightboxImage(null)}
+        />
       )}
 
       {/* Settings modal */}

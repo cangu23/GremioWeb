@@ -124,6 +124,7 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
   const [likeAnimating, setLikeAnimating] = useState(false);
   const [dislikeAnimating, setDislikeAnimating] = useState(false);
   const [animatingCommentId, setAnimatingCommentId] = useState<string | null>(null);
+  const pendingCommentLikesRef = useRef<Set<string>>(new Set());
 
   // Animated reactions (NOVA+)
   const [reactions, setReactions] = useState<Record<string, number>>({});
@@ -163,19 +164,26 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
     setShowReactionPicker(false);
 
     try {
-      const res = await apiFetch(`/posts/${post.id}/reactions`, {
+      const res = await apiFetch<{ active?: boolean; count?: number }>(`/posts/${post.id}/reactions`, {
         method: 'POST',
         body: JSON.stringify({ emoji }),
       });
-      if (res?.active === false) {
-        // El backend lo quitó (toggle) — sincronizar
-        setReactions(prev => {
-          const next = { ...prev };
-          next[emoji] = Math.max(0, (next[emoji] || 0) - 1);
-          if (next[emoji] <= 0) delete next[emoji];
-          return next;
-        });
-        setMyReactions(prev => prev.filter(e => e !== emoji));
+      if (res) {
+        if (typeof res.count === 'number') {
+          setReactions(prev => {
+            const next = { ...prev };
+            if (res.count! <= 0) delete next[emoji];
+            else next[emoji] = res.count!;
+            return next;
+          });
+        }
+        if (typeof res.active === 'boolean') {
+          setMyReactions(prev =>
+            res.active
+              ? (prev.includes(emoji) ? prev : [...prev, emoji])
+              : prev.filter(e => e !== emoji)
+          );
+        }
       }
     } catch {
       // Revertir optimismo
@@ -317,32 +325,54 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
 
   const handleCommentLike = async (commentId: string, currentLiked?: boolean) => {
     if (!currentUserId) return;
+    if (pendingCommentLikesRef.current.has(commentId)) return;
+
+    const existingComment = comments.find(c => c.id === commentId);
+    const prevLiked = existingComment ? Boolean(existingComment.isLikedByMe) : Boolean(currentLiked);
+    const prevCount = existingComment?._count?.likes ?? 0;
+
+    pendingCommentLikesRef.current.add(commentId);
     setAnimatingCommentId(commentId);
     setTimeout(() => setAnimatingCommentId(null), 500);
 
-    const nextLiked = !currentLiked;
+    const nextLiked = !prevLiked;
     setComments(prev => prev.map(c => {
       if (c.id !== commentId) return c;
-      const currentCount = c._count?.likes || 0;
       return {
         ...c,
         isLikedByMe: nextLiked,
-        _count: { likes: Math.max(0, currentCount + (nextLiked ? 1 : -1)) },
+        _count: { likes: Math.max(0, prevCount + (nextLiked ? 1 : -1)) },
       };
     }));
 
     try {
-      await apiFetch(`/posts/comments/${commentId}/${currentLiked ? 'unlike' : 'like'}`, { method: 'POST' });
+      const res = await apiFetch<{ isLikedByMe?: boolean; likesCount?: number }>(
+        `/posts/comments/${commentId}/${prevLiked ? 'unlike' : 'like'}`,
+        { method: 'POST' }
+      );
+      if (typeof res?.likesCount === 'number' || typeof res?.isLikedByMe === 'boolean') {
+        setComments(prev => prev.map(c => {
+          if (c.id !== commentId) return c;
+          return {
+            ...c,
+            isLikedByMe: typeof res.isLikedByMe === 'boolean' ? res.isLikedByMe : nextLiked,
+            _count: {
+              likes: typeof res.likesCount === 'number' ? res.likesCount : (c._count?.likes ?? 0),
+            },
+          };
+        }));
+      }
     } catch {
       setComments(prev => prev.map(c => {
         if (c.id !== commentId) return c;
-        const currentCount = c._count?.likes || 0;
         return {
           ...c,
-          isLikedByMe: !!currentLiked,
-          _count: { likes: Math.max(0, currentCount + (currentLiked ? 1 : -1)) },
+          isLikedByMe: prevLiked,
+          _count: { likes: prevCount },
         };
       }));
+    } finally {
+      pendingCommentLikesRef.current.delete(commentId);
     }
   };
 

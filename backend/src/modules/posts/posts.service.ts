@@ -399,10 +399,15 @@ export const addReaction = async (postId: string, emoji: string, userId: string)
   });
   if (existing) {
     await prisma.postReaction.delete({ where: { id: existing.id } });
-    return { message: 'Reacción quitada', active: false, emoji };
+    const count = await prisma.postReaction.count({ where: { postId, emoji } });
+    return { message: 'Reacción quitada', active: false, emoji, count };
   }
 
-  await prisma.postReaction.create({ data: { postId, userId, emoji } });
+  try {
+    await prisma.postReaction.create({ data: { postId, userId, emoji } });
+  } catch (err: any) {
+    if (err?.code !== 'P2002') throw err;
+  }
 
   // Notificar al autor de la publicación
   if (post.userId !== userId) {
@@ -412,7 +417,8 @@ export const addReaction = async (postId: string, emoji: string, userId: string)
     }
   }
 
-  return { message: 'Reacción agregada', active: true, emoji };
+  const count = await prisma.postReaction.count({ where: { postId, emoji } });
+  return { message: 'Reacción agregada', active: true, emoji, count };
 };
 
 export const getPostReactions = async (postId: string, currentUserId?: string) => {
@@ -444,31 +450,54 @@ export const likePost = async (postId: string, userId: string) => {
   if (!post) throw new AppError('Publicación no encontrada', 404);
 
   const existing = await PostsRepository.findPostLike(userId, postId);
-  if (existing) throw new AppError('Ya te gusta esta publicación', 409);
-
-  await PostsRepository.likePost(userId, postId);
-
-  // Gamification: Track missions & award stardust
-  trackMissionProgress(userId, 'POST_LIKE').catch(() => {});
-  addStardust(userId, 2, 'Like agregado').catch(() => {});
-
-  // Notify post owner
-  if (post.userId !== userId) {
-    const liker = await UserRepository.findById(userId);
-    if (liker) {
-      await NotificationsService.notifyLike(liker.username, postId, post.userId).catch(() => {});
+  let created = false;
+  if (!existing) {
+    try {
+      await PostsRepository.likePost(userId, postId);
+      created = true;
+    } catch (err: any) {
+      if (err?.code !== 'P2002') throw err;
     }
   }
 
-  return { message: 'Like agregado' };
+  if (created) {
+    // Gamification: Track missions & award stardust only on fresh like creation
+    trackMissionProgress(userId, 'POST_LIKE').catch(() => {});
+    addStardust(userId, 2, 'Like agregado').catch(() => {});
+
+    // Notify post owner
+    if (post.userId !== userId) {
+      const liker = await UserRepository.findById(userId);
+      if (liker) {
+        await NotificationsService.notifyLike(liker.username, postId, post.userId).catch(() => {});
+      }
+    }
+  }
+
+  const likesCount = await prisma.like.count({ where: { postId } });
+  try {
+    ioContext.instance?.emit('post:like-updated', { postId, likesCount });
+  } catch {
+    // Non-blocking socket broadcast
+  }
+
+  return { message: 'Like agregado', isLikedByMe: true, likesCount };
 };
 
 export const unlikePost = async (postId: string, userId: string) => {
-  const existing = await PostsRepository.findPostLike(userId, postId);
-  if (!existing) throw new AppError('No te gusta esta publicación', 404);
+  const post = await PostsRepository.findPostById(postId);
+  if (!post) throw new AppError('Publicación no encontrada', 404);
 
-  await PostsRepository.unlikePost(userId, postId);
-  return { message: 'Like eliminado' };
+  await prisma.like.deleteMany({ where: { userId, postId } });
+  const likesCount = await prisma.like.count({ where: { postId } });
+
+  try {
+    ioContext.instance?.emit('post:like-updated', { postId, likesCount });
+  } catch {
+    // Non-blocking socket broadcast
+  }
+
+  return { message: 'Like eliminado', isLikedByMe: false, likesCount };
 };
 
 // ========== COMMENTS ==========
@@ -579,18 +608,25 @@ export const likeComment = async (commentId: string, userId: string) => {
   if (!comment) throw new AppError('Comentario no encontrado', 404);
 
   const existing = await PostsRepository.findCommentLike(userId, commentId);
-  if (existing) throw new AppError('Ya te gusta este comentario', 409);
+  if (!existing) {
+    try {
+      await PostsRepository.likeComment(userId, commentId);
+    } catch (err: any) {
+      if (err?.code !== 'P2002') throw err;
+    }
+  }
 
-  await PostsRepository.likeComment(userId, commentId);
-  return { message: 'Like agregado al comentario' };
+  const likesCount = await prisma.like.count({ where: { commentId } });
+  return { message: 'Like agregado al comentario', isLikedByMe: true, likesCount };
 };
 
 export const unlikeComment = async (commentId: string, userId: string) => {
-  const existing = await PostsRepository.findCommentLike(userId, commentId);
-  if (!existing) throw new AppError('No te gusta este comentario', 404);
+  const comment = await PostsRepository.findCommentById(commentId);
+  if (!comment) throw new AppError('Comentario no encontrado', 404);
 
-  await PostsRepository.unlikeComment(userId, commentId);
-  return { message: 'Like eliminado del comentario' };
+  await prisma.like.deleteMany({ where: { userId, commentId } });
+  const likesCount = await prisma.like.count({ where: { commentId } });
+  return { message: 'Like eliminado del comentario', isLikedByMe: false, likesCount };
 };
 
 // ========== HASHTAGS ==========

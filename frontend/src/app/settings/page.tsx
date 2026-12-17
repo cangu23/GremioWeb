@@ -64,6 +64,7 @@ function UserSettings() {
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
   const [previewMode, setPreviewMode] = useState<PreviewMode>('card');
+  const [showDirectUrls, setShowDirectUrls] = useState(false);
 
   // Profile fields
   const [displayName, setDisplayName] = useState('');
@@ -384,6 +385,7 @@ function UserSettings() {
 
   const effectivePlan = getEffectivePlan(user.plan, user.role);
   const planLabel = getPlanLabel(user.plan, user.role);
+  const canNovaCanvas = planMeetsOrExceeds(user.plan, user.role, 'NOVA');
   const planFrameHidden = user?.profileFrame === 'OFF';
   const planBorder = getPlanAvatarBorder(user?.plan, user?.role);
 
@@ -420,14 +422,17 @@ function UserSettings() {
           : '#94a3b8';
 
   const benefitsChecklist = [
-    { label: 'Color de cabecera y aura personalizada', unlocked: true, req: 'Gratis' },
-    { label: 'Cambio de nombre en el Gremio', unlocked: canRename, req: 'ASTRO+' },
-    { label: 'Foto de perfil animada (GIF)', unlocked: canAvatarGif, req: 'ASTRO+' },
-    { label: 'Imagen personalizada de Banner', unlocked: canBannerImg, req: 'ASTRO+ / Creador' },
-    { label: 'Marco de avatar exclusivo del plan', unlocked: effectivePlan !== 'FREE', req: 'ASTRO+' },
-    { label: 'Banner animado (GIF) y Lienzos Nova', unlocked: canBannerGif, req: 'NOVA+' },
-    { label: 'Lienzo Royal Imperial y Partículas Cósmicas', unlocked: canParticles, req: 'STELLAR' },
+    { label: 'Aura y cabecera', unlocked: true, req: 'Gratis' },
+    { label: 'Cambiar nombre', unlocked: canRename, req: 'ASTRO+' },
+    { label: 'Avatar GIF', unlocked: canAvatarGif, req: 'ASTRO+' },
+    { label: 'Banner imagen', unlocked: canBannerImg, req: 'ASTRO+' },
+    { label: 'Marco de plan', unlocked: effectivePlan !== 'FREE', req: 'ASTRO+' },
+    { label: 'Banner GIF y Lienzos', unlocked: canNovaCanvas, req: 'NOVA+' },
+    { label: 'Partículas e Imperial', unlocked: canParticles, req: 'STELLAR' },
   ];
+
+  const unlockedPerks = benefitsChecklist.filter((b) => b.unlocked);
+  const lockedPerks = benefitsChecklist.filter((b) => !b.unlocked);
 
   return (
     <div
@@ -618,24 +623,28 @@ function UserSettings() {
 
       {/* ── MAIN WORKSPACE GRID ── */}
       <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: activeTab === 'account' ? '1fr' : 'repeat(auto-fit, minmax(min(100%, 350px), 1fr))',
-          gap: '26px',
-          alignItems: 'start',
-        }}
+        className={activeTab === 'account' ? undefined : 'profile-studio-grid'}
+        style={activeTab === 'account' ? { display: 'grid', gridTemplateColumns: '1fr', gap: '24px' } : undefined}
       >
         {/* LEFT COLUMN: CONTROLS */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', minWidth: 0 }}>
           {activeTab === 'profile' && (
             <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
               {/* 1. VISUAL AVATAR & BANNER STUDIO */}
-              <div className="glass" style={{ borderRadius: '20px', overflow: 'hidden' }}>
+              <div
+                className="glass"
+                style={{
+                  borderRadius: '20px',
+                  overflow: 'hidden',
+                  border: '1px solid rgba(255,255,255,0.08)',
+                  background: 'rgba(15, 16, 28, 0.72)',
+                }}
+              >
                 {/* Interactive Banner Header */}
                 <div
                   style={{
                     position: 'relative',
-                    height: '156px',
+                    height: '164px',
                     background: previewBanner ? `url("${previewBanner}") center/cover no-repeat` : bannerColor || '#8b5cf6',
                     transition: 'background 0.25s ease',
                   }}
@@ -644,9 +653,33 @@ function UserSettings() {
                     style={{
                       position: 'absolute',
                       inset: 0,
-                      background: 'linear-gradient(180deg, rgba(0,0,0,0.18) 0%, rgba(10,10,20,0.78) 100%)',
+                      background: 'linear-gradient(180deg, rgba(0,0,0,0.16) 0%, rgba(12,13,24,0.84) 100%)',
                     }}
                   />
+
+                  {/* Top-left capability pill */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '12px',
+                      left: '14px',
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      background: 'rgba(10,12,24,0.72)',
+                      backdropFilter: 'blur(8px)',
+                      border: '1px solid rgba(255,255,255,0.16)',
+                      fontSize: '0.68rem',
+                      fontWeight: 800,
+                      color: canBannerGif ? '#34d399' : canBannerImg ? '#c4b5fd' : '#7dd3fc',
+                      zIndex: 2,
+                    }}
+                  >
+                    {canBannerGif
+                      ? 'Banner HD / GIF ✓'
+                      : canBannerImg
+                        ? 'Banner HD ✓ (GIF: NOVA+)'
+                        : 'Cabecera de color (Imagen: ASTRO+)'}
+                  </div>
 
                   {/* Banner quick toolbar */}
                   <div
@@ -668,7 +701,7 @@ function UserSettings() {
                           disabled={uploadingBanner}
                           style={overlayActionBtnStyle}
                         >
-                          {uploadingBanner ? 'Subiendo...' : '✦ Subir Banner'}
+                          {uploadingBanner ? 'Subiendo...' : 'Subir Banner'}
                         </button>
                         {bannerUrl && (
                           <>
@@ -677,7 +710,7 @@ function UserSettings() {
                               onClick={() => openCropperForExisting(bannerUrl, 'banner')}
                               style={overlayActionBtnStyle}
                             >
-                              ✂ Ajustar
+                              Ajustar
                             </button>
                             <button
                               type="button"
@@ -706,87 +739,113 @@ function UserSettings() {
                 </div>
 
                 {/* Avatar Overlap + Inputs */}
-                <div style={{ padding: '0 22px 22px', marginTop: '-44px', position: 'relative', zIndex: 2 }}>
-                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: '16px', flexWrap: 'wrap', marginBottom: '18px' }}>
-                    <div
-                      style={{
-                        width: '88px',
-                        height: '88px',
-                        borderRadius: '50%',
-                        padding: !planFrameHidden && planBorder ? '3px' : '0',
-                        background: !planFrameHidden && planBorder ? planBorder.bg : 'transparent',
-                        boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
-                        flexShrink: 0,
-                      }}
-                    >
+                <div style={{ padding: '0 22px 22px', marginTop: '-46px', position: 'relative', zIndex: 4 }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '14px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: '14px', flexWrap: 'wrap' }}>
                       <div
                         style={{
-                          width: '100%',
-                          height: '100%',
+                          width: '90px',
+                          height: '90px',
                           borderRadius: '50%',
-                          background: avatarUrl
-                            ? `url("${avatarUrl}") center/cover`
-                            : 'linear-gradient(135deg, var(--primary), var(--secondary))',
-                          border: '3px solid #141422',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: '#fff',
-                          fontWeight: 900,
-                          fontSize: '1.8rem',
+                          padding: !planFrameHidden && planBorder ? '3px' : '0',
+                          background: !planFrameHidden && planBorder ? planBorder.bg : 'transparent',
+                          boxShadow: '0 10px 28px rgba(0,0,0,0.52)',
+                          flexShrink: 0,
                         }}
                       >
-                        {!avatarUrl && (displayName || user.username).charAt(0).toUpperCase()}
+                        <div
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            borderRadius: '50%',
+                            background: avatarUrl
+                              ? `url("${avatarUrl}") center/cover`
+                              : 'linear-gradient(135deg, var(--primary), var(--secondary))',
+                            border: '3px solid #121324',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: '#fff',
+                            fontWeight: 900,
+                            fontSize: '1.85rem',
+                          }}
+                        >
+                          {!avatarUrl && (displayName || user.username).charAt(0).toUpperCase()}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingBottom: '2px' }}>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            onClick={() => avatarInputRef.current?.click()}
+                            disabled={uploadingAvatar}
+                            className="btn btn--outline"
+                            style={{ padding: '8px 14px', fontSize: '0.82rem', borderRadius: '10px', fontWeight: 700 }}
+                          >
+                            {uploadingAvatar ? 'Subiendo...' : 'Cambiar Foto'}
+                          </button>
+                          {avatarUrl && (
+                            <button
+                              type="button"
+                              onClick={() => openCropperForExisting(avatarUrl, 'avatar')}
+                              style={{
+                                padding: '8px 14px',
+                                borderRadius: '10px',
+                                border: '1px solid rgba(139,92,246,0.45)',
+                                background: 'rgba(139,92,246,0.14)',
+                                color: '#ddd6fe',
+                                cursor: 'pointer',
+                                fontSize: '0.82rem',
+                                fontWeight: 700,
+                              }}
+                            >
+                              Ajustar / Encuadrar
+                            </button>
+                          )}
+                          {avatarUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setAvatarUrl('')}
+                              style={{
+                                padding: '8px 12px',
+                                borderRadius: '10px',
+                                border: '1px solid rgba(239,68,68,0.3)',
+                                background: 'rgba(239,68,68,0.08)',
+                                color: '#f87171',
+                                cursor: 'pointer',
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                              }}
+                            >
+                              Quitar
+                            </button>
+                          )}
+                        </div>
+                        <span style={{ fontSize: '0.72rem', color: canAvatarGif ? '#34d399' : 'var(--text-muted)', fontWeight: 600 }}>
+                          {canAvatarGif
+                            ? '✓ GIF animado permitido en foto de perfil'
+                            : 'Formato JPG, PNG o WebP (GIF animado: ASTRO+)'}
+                        </span>
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingBottom: '4px' }}>
-                      <button
-                        type="button"
-                        onClick={() => avatarInputRef.current?.click()}
-                        disabled={uploadingAvatar}
-                        className="btn btn--outline"
-                        style={{ padding: '8px 14px', fontSize: '0.82rem', borderRadius: '10px', fontWeight: 700 }}
-                      >
-                        {uploadingAvatar ? 'Subiendo...' : 'Cambiar Foto'}
-                      </button>
-                      {avatarUrl && (
-                        <button
-                          type="button"
-                          onClick={() => openCropperForExisting(avatarUrl, 'avatar')}
-                          style={{
-                            padding: '8px 14px',
-                            borderRadius: '10px',
-                            border: '1px solid rgba(139,92,246,0.45)',
-                            background: 'rgba(139,92,246,0.14)',
-                            color: '#c4b5fd',
-                            cursor: 'pointer',
-                            fontSize: '0.82rem',
-                            fontWeight: 700,
-                          }}
-                        >
-                          ✂ Ajustar / Encuadrar
-                        </button>
-                      )}
-                      {avatarUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setAvatarUrl('')}
-                          style={{
-                            padding: '8px 12px',
-                            borderRadius: '10px',
-                            border: '1px solid rgba(239,68,68,0.3)',
-                            background: 'rgba(239,68,68,0.08)',
-                            color: '#f87171',
-                            cursor: 'pointer',
-                            fontSize: '0.8rem',
-                            fontWeight: 600,
-                          }}
-                        >
-                          Quitar
-                        </button>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowDirectUrls((v) => !v)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--text-muted)',
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        textDecoration: 'underline',
+                        padding: '4px 0',
+                      }}
+                    >
+                      {showDirectUrls ? 'Ocultar enlace URL' : 'Pegar URL directa'}
+                    </button>
                   </div>
 
                   {/* Hidden File Inputs */}
@@ -805,40 +864,38 @@ function UserSettings() {
                     onChange={(e) => handleFileSelect(e, 'banner')}
                   />
 
-                  {/* URL Inputs & GIF Benefit Indicators */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                        <label className="form-label" style={{ margin: 0, fontSize: '0.82rem' }}>URL de Foto de Perfil</label>
-                        <span style={{ fontSize: '0.66rem', fontWeight: 800, color: canAvatarGif ? '#34d399' : '#38bdf8' }}>
-                          {canAvatarGif ? '✓ GIF Permitido' : 'GIF: ASTRO+'}
-                        </span>
+                  {/* Collapsible URL Inputs (never clutters the UI by default) */}
+                  {showDirectUrls && (
+                    <div
+                      className="profile-studio-2col"
+                      style={{
+                        marginTop: '14px',
+                        paddingTop: '14px',
+                        borderTop: '1px solid rgba(255,255,255,0.08)',
+                      }}
+                    >
+                      <div>
+                        <label className="form-label" style={{ fontSize: '0.78rem' }}>URL de Foto de Perfil</label>
+                        <input
+                          className="input"
+                          value={avatarUrl}
+                          onChange={(e) => setAvatarUrl(e.target.value)}
+                          placeholder="https://..."
+                        />
                       </div>
-                      <input
-                        className="input"
-                        value={avatarUrl}
-                        onChange={(e) => setAvatarUrl(e.target.value)}
-                        placeholder="https://... o sube una imagen"
-                      />
+                      {canBannerImg && (
+                        <div>
+                          <label className="form-label" style={{ fontSize: '0.78rem' }}>URL de Banner</label>
+                          <input
+                            className="input"
+                            value={bannerUrl}
+                            onChange={(e) => setBannerUrl(e.target.value)}
+                            placeholder="https://..."
+                          />
+                        </div>
+                      )}
                     </div>
-
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                        <label className="form-label" style={{ margin: 0, fontSize: '0.82rem' }}>URL de Banner</label>
-                        <span style={{ fontSize: '0.66rem', fontWeight: 800, color: canBannerGif ? '#34d399' : '#c084fc' }}>
-                          {canBannerGif ? '✓ GIF Permitido' : canBannerImg ? 'GIF: NOVA+' : 'Imagen: ASTRO+'}
-                        </span>
-                      </div>
-                      <input
-                        className="input"
-                        value={bannerUrl}
-                        onChange={(e) => setBannerUrl(e.target.value)}
-                        disabled={!canBannerImg}
-                        placeholder={canBannerImg ? 'https://... o sube un banner' : 'Exclusivo Plan Astro o superior'}
-                        style={!canBannerImg ? { opacity: 0.6, cursor: 'not-allowed' } : undefined}
-                      />
-                    </div>
-                  </div>
+                  )}
                 </div>
               </div>
 
@@ -1046,27 +1103,25 @@ function UserSettings() {
                 </div>
               </div>
 
-              {/* 2. AVATAR PLAN FRAME */}
-              <div className="glass" style={{ padding: '22px', borderRadius: '20px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', gap: '8px' }}>
-                  <h3 style={{ fontSize: '1.02rem', fontWeight: 800, margin: 0 }}>
-                    Marco de Avatar del Plan
-                  </h3>
-                  <span
-                    style={{
-                      fontSize: '0.68rem',
-                      fontWeight: 800,
-                      padding: '2px 8px',
-                      borderRadius: '6px',
-                      background: effectivePlan !== 'FREE' ? 'rgba(251,191,36,0.16)' : 'rgba(148,163,184,0.15)',
-                      color: effectivePlan !== 'FREE' ? '#fbbf24' : 'var(--text-muted)',
-                    }}
-                  >
-                    {effectivePlan !== 'FREE' ? `PLAN ${effectivePlan}` : 'ASTRO+'}
-                  </span>
-                </div>
-
-                {effectivePlan !== 'FREE' && planBorder ? (
+              {/* 2. AVATAR PLAN FRAME — only shown directly when unlocked (ASTRO+) */}
+              {effectivePlan !== 'FREE' && planBorder && (
+                <div
+                  className="glass"
+                  style={{
+                    padding: '22px',
+                    borderRadius: '20px',
+                    border: '1px solid rgba(56,189,248,0.22)',
+                    background: 'rgba(15, 16, 28, 0.72)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', gap: '8px' }}>
+                    <h3 style={{ fontSize: '1.02rem', fontWeight: 800, margin: 0 }}>
+                      Marco de Avatar del Plan
+                    </h3>
+                    <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', background: 'rgba(251,191,36,0.16)', color: '#fbbf24' }}>
+                      PLAN {effectivePlan} ✓
+                    </span>
+                  </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginTop: '12px' }}>
                     <div
                       style={{
@@ -1108,175 +1163,289 @@ function UserSettings() {
                       {togglingFrame ? '...' : planFrameHidden ? 'Equipar' : 'Quitar'}
                     </button>
                   </div>
-                ) : (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginTop: '10px' }}>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      Desbloquea un aro luminoso animado alrededor de tu avatar desde Plan Astro.
+                </div>
+              )}
+
+              {/* 3. CARD CANVAS THEME — unlocked directly for NOVA+ */}
+              {canNovaCanvas && (
+                <div
+                  className="glass"
+                  style={{
+                    padding: '22px',
+                    borderRadius: '20px',
+                    border: '1px solid rgba(192,132,252,0.22)',
+                    background: 'rgba(15, 16, 28, 0.72)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <h3 style={{ fontSize: '1.02rem', fontWeight: 800, margin: 0 }}>
+                      Lienzo de Fondo de Tarjeta
+                    </h3>
+                    <span style={{ fontSize: '0.68rem', padding: '2px 8px', borderRadius: '6px', background: 'rgba(56,189,248,0.15)', color: '#38bdf8', fontWeight: 800 }}>
+                      DESBLOQUEADO ✓
                     </span>
-                    <Link href="/premium" className="btn btn--outline" style={{ padding: '7px 14px', fontSize: '0.78rem', fontWeight: 700 }}>
-                      Ver Planes →
-                    </Link>
                   </div>
-                )}
-              </div>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '14px' }}>
+                    Gradiente del cuerpo de tu tarjeta VIP.
+                  </p>
 
-              {/* 3. CARD CANVAS THEME */}
-              <div className="glass" style={{ padding: '22px', borderRadius: '20px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                  <h3 style={{ fontSize: '1.02rem', fontWeight: 800, margin: 0 }}>
-                    Lienzo de Fondo de Tarjeta
-                  </h3>
-                  <span style={{ fontSize: '0.68rem', padding: '2px 8px', borderRadius: '6px', background: 'rgba(56,189,248,0.15)', color: '#38bdf8', fontWeight: 800 }}>
-                    NOVA+ / STELLAR
-                  </span>
-                </div>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '14px' }}>
-                  Gradiente del cuerpo de tu tarjeta VIP. Si no tienes el tier requerido, puedes previsualizarlo en vivo pero no se guardará.
-                </p>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))', gap: '10px' }}>
-                  {PROFILE_BG_PRESETS.map((preset) => {
-                    const isSelected = profileBg === preset.value;
-                    const unlocked = planMeetsOrExceeds(user.plan, user.role, preset.tier);
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setProfileBg(preset.value)}
-                        style={{
-                          padding: '10px',
-                          borderRadius: '12px',
-                          background: isSelected ? 'rgba(139,92,246,0.14)' : 'rgba(255,255,255,0.02)',
-                          border: isSelected ? '1.5px solid #38bdf8' : '1px solid var(--glass-border)',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          opacity: unlocked ? 1 : 0.78,
-                        }}
-                      >
-                        <div
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))', gap: '10px' }}>
+                    {PROFILE_BG_PRESETS.map((preset) => {
+                      const isSelected = profileBg === preset.value;
+                      const unlocked = planMeetsOrExceeds(user.plan, user.role, preset.tier);
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setProfileBg(preset.value)}
                           style={{
-                            height: '28px',
-                            borderRadius: '7px',
-                            marginBottom: '8px',
-                            background: preset.value,
-                            border: '1px solid rgba(255,255,255,0.12)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'flex-end',
-                            padding: '0 6px',
+                            padding: '10px',
+                            borderRadius: '12px',
+                            background: isSelected ? 'rgba(139,92,246,0.14)' : 'rgba(255,255,255,0.02)',
+                            border: isSelected ? '1.5px solid #38bdf8' : '1px solid var(--glass-border)',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            opacity: unlocked ? 1 : 0.78,
                           }}
                         >
-                          {!unlocked && <span style={{ fontSize: '0.68rem' }}>🔒</span>}
-                        </div>
-                        <div style={{ fontSize: '0.74rem', fontWeight: 800, color: isSelected ? 'var(--text-primary)' : 'var(--text-muted)' }}>
-                          {preset.label}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: '0.64rem',
-                            fontWeight: 800,
-                            marginTop: '2px',
-                            color: preset.tier === 'STELLAR' ? '#fbbf24' : '#38bdf8',
-                          }}
-                        >
-                          {unlocked ? `✓ ${preset.tier}` : `🔒 ${preset.tier}`}
-                        </div>
-                      </button>
-                    );
-                  })}
+                          <div
+                            style={{
+                              height: '28px',
+                              borderRadius: '7px',
+                              marginBottom: '8px',
+                              background: preset.value,
+                              border: '1px solid rgba(255,255,255,0.12)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'flex-end',
+                              padding: '0 6px',
+                            }}
+                          >
+                            {!unlocked && <span style={{ fontSize: '0.68rem' }}>🔒</span>}
+                          </div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: isSelected ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                            {preset.label}
+                          </div>
+                          <div style={{ fontSize: '0.64rem', fontWeight: 800, marginTop: '2px', color: preset.tier === 'STELLAR' ? '#fbbf24' : '#38bdf8' }}>
+                            {unlocked ? `✓ ${preset.tier}` : `🔒 ${preset.tier}`}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* 4. COSMIC PARTICLES */}
-              <div className="glass" style={{ padding: '22px', borderRadius: '20px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                  <h3 style={{ fontSize: '1.02rem', fontWeight: 800, margin: 0 }}>
-                    Partículas Cósmicas
-                  </h3>
-                  <span style={{ fontSize: '0.68rem', padding: '2px 8px', borderRadius: '6px', background: 'rgba(251,191,36,0.15)', color: '#fbbf24', fontWeight: 800 }}>
-                    {canParticles ? '✓ STELLAR' : '🔒 STELLAR ELITE'}
-                  </span>
-                </div>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '14px' }}>
-                  Destellos flotantes sobre la cabecera de tu perfil y tarjeta VIP.
-                </p>
+              {/* 4. COSMIC PARTICLES — unlocked directly for STELLAR */}
+              {canParticles && (
+                <div
+                  className="glass"
+                  style={{
+                    padding: '22px',
+                    borderRadius: '20px',
+                    border: '1px solid rgba(251,191,36,0.25)',
+                    background: 'rgba(15, 16, 28, 0.72)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <h3 style={{ fontSize: '1.02rem', fontWeight: 800, margin: 0 }}>
+                      Partículas Cósmicas
+                    </h3>
+                    <span style={{ fontSize: '0.68rem', padding: '2px 8px', borderRadius: '6px', background: 'rgba(251,191,36,0.15)', color: '#fbbf24', fontWeight: 800 }}>
+                      STELLAR ✓
+                    </span>
+                  </div>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '14px' }}>
+                    Destellos flotantes sobre la cabecera de tu perfil y tarjeta VIP.
+                  </p>
 
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setProfileParticles('OFF')}
-                    style={{
-                      flex: 1,
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      background: profileParticles === 'OFF' ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.02)',
-                      border: profileParticles === 'OFF' ? '1.5px solid rgba(255,255,255,0.35)' : '1px solid var(--glass-border)',
-                      color: profileParticles === 'OFF' ? 'var(--text-primary)' : 'var(--text-muted)',
-                      fontSize: '0.8rem',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Desactivado
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProfileParticles('COSMIC')}
-                    style={{
-                      flex: 1,
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      background: profileParticles === 'COSMIC' ? 'rgba(251,191,36,0.16)' : 'rgba(255,255,255,0.02)',
-                      border: profileParticles === 'COSMIC' ? '1.5px solid #fbbf24' : '1px solid var(--glass-border)',
-                      color: profileParticles === 'COSMIC' ? '#fbbf24' : 'var(--text-muted)',
-                      fontSize: '0.8rem',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {canParticles ? '✦ Activado' : '🔒 Probar Vista Previa'}
-                  </button>
-                </div>
-              </div>
-
-              {/* 5. BENEFITS MATRIX FOR USER'S CURRENT PLAN */}
-              <div className="glass" style={{ padding: '22px', borderRadius: '20px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '8px', flexWrap: 'wrap' }}>
-                  <h3 style={{ fontSize: '1rem', fontWeight: 800, margin: 0 }}>
-                    Beneficios de tu Plan ({planLabel})
-                  </h3>
-                  {effectivePlan !== 'STELLAR' && (
-                    <Link href="/premium" style={{ fontSize: '0.78rem', fontWeight: 700, color: '#c084fc' }}>
-                      Mejorar Plan →
-                    </Link>
-                  )}
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '8px' }}>
-                  {benefitsChecklist.map((b, i) => (
-                    <div
-                      key={i}
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setProfileParticles('OFF')}
                       style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        padding: '8px 12px',
+                        flex: 1,
+                        padding: '10px 14px',
                         borderRadius: '10px',
-                        background: b.unlocked ? 'rgba(16,185,129,0.08)' : 'rgba(255,255,255,0.02)',
-                        border: b.unlocked ? '1px solid rgba(16,185,129,0.25)' : '1px solid var(--glass-border)',
-                        fontSize: '0.76rem',
+                        background: profileParticles === 'OFF' ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.02)',
+                        border: profileParticles === 'OFF' ? '1.5px solid rgba(255,255,255,0.35)' : '1px solid var(--glass-border)',
+                        color: profileParticles === 'OFF' ? 'var(--text-primary)' : 'var(--text-muted)',
+                        fontSize: '0.8rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
                       }}
                     >
-                      <span style={{ color: b.unlocked ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: 600 }}>
-                        {b.unlocked ? '✓' : '🔒'} {b.label}
-                      </span>
-                      <span style={{ fontSize: '0.66rem', fontWeight: 800, color: b.unlocked ? '#34d399' : 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                        {b.req}
-                      </span>
-                    </div>
-                  ))}
+                      Desactivado
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProfileParticles('COSMIC')}
+                      style={{
+                        flex: 1,
+                        padding: '10px 14px',
+                        borderRadius: '10px',
+                        background: profileParticles === 'COSMIC' ? 'rgba(251,191,36,0.16)' : 'rgba(255,255,255,0.02)',
+                        border: profileParticles === 'COSMIC' ? '1.5px solid #fbbf24' : '1px solid var(--glass-border)',
+                        color: profileParticles === 'COSMIC' ? '#fbbf24' : 'var(--text-muted)',
+                        fontSize: '0.8rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ✦ Activado
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {/* 5. TIER-AWARE BENEFITS & PREVIEW DRAWER */}
+              {effectivePlan === 'STELLAR' ? (
+                <div
+                  className="glass"
+                  style={{
+                    padding: '18px 22px',
+                    borderRadius: '18px',
+                    border: '1px solid rgba(251,191,36,0.3)',
+                    background: 'linear-gradient(135deg, rgba(251,191,36,0.08), rgba(15,16,28,0.78))',
+                  }}
+                >
+                  <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#fbbf24' }}>
+                    ✦ Nivel Máximo — Todos los beneficios VIP desbloqueados
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+                    Disfrutas de avatar y banner GIF, marco Stellar, lienzo imperial y partículas cósmicas sin restricciones.
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className="glass"
+                  style={{
+                    padding: '22px',
+                    borderRadius: '20px',
+                    border: '1px solid rgba(255,255,255,0.08)',
+                    background: 'rgba(15, 16, 28, 0.72)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '10px', flexWrap: 'wrap' }}>
+                    <div>
+                      <h3 style={{ fontSize: '1rem', fontWeight: 800, margin: 0 }}>
+                        Beneficios de tu Plan ({planLabel})
+                      </h3>
+                      <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', margin: '3px 0 0' }}>
+                        Solo ves activos los controles de tu nivel. Puedes previsualizar funciones superiores aquí.
+                      </p>
+                    </div>
+                    <Link
+                      href="/premium"
+                      className="btn"
+                      style={{
+                        padding: '7px 14px',
+                        borderRadius: '10px',
+                        background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
+                        color: '#fff',
+                        fontSize: '0.78rem',
+                        fontWeight: 800,
+                      }}
+                    >
+                      Mejorar Plan →
+                    </Link>
+                  </div>
+
+                  {/* Unlocked summary chips */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: lockedPerks.length > 0 ? '14px' : 0 }}>
+                    {unlockedPerks.map((b, i) => (
+                      <span
+                        key={i}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '999px',
+                          background: 'rgba(16,185,129,0.1)',
+                          border: '1px solid rgba(16,185,129,0.28)',
+                          color: '#6ee7b7',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                        }}
+                      >
+                        ✓ {b.label}
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* Locked higher-tier preview controls */}
+                  {lockedPerks.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                      {lockedPerks.map((b, i) => (
+                        <div
+                          key={i}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '10px',
+                            padding: '8px 12px',
+                            borderRadius: '10px',
+                            background: 'rgba(255,255,255,0.025)',
+                            border: '1px solid rgba(255,255,255,0.06)',
+                            fontSize: '0.76rem',
+                          }}
+                        >
+                          <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>🔒 {b.label}</span>
+                          <span style={{ fontSize: '0.68rem', fontWeight: 800, color: b.req === 'STELLAR' ? '#fbbf24' : '#38bdf8' }}>
+                            {b.req}
+                          </span>
+                        </div>
+                      ))}
+
+                      {(!canNovaCanvas || !canParticles) && (
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
+                          {!canNovaCanvas && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setProfileBg((prev) =>
+                                  prev === PROFILE_BG_DEFAULT
+                                    ? PROFILE_BG_PRESETS.find((p) => p.tier === 'NOVA')?.value || PROFILE_BG_DEFAULT
+                                    : PROFILE_BG_DEFAULT
+                                )
+                              }
+                              style={{
+                                padding: '7px 12px',
+                                borderRadius: '9px',
+                                border: '1px solid rgba(56,189,248,0.35)',
+                                background: 'rgba(56,189,248,0.1)',
+                                color: '#7dd3fc',
+                                fontSize: '0.74rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {previewBgBlocked ? 'Quitar vista previa Lienzo' : 'Probar Lienzo NOVA'}
+                            </button>
+                          )}
+                          {!canParticles && (
+                            <button
+                              type="button"
+                              onClick={() => setProfileParticles((prev) => (prev === 'COSMIC' ? 'OFF' : 'COSMIC'))}
+                              style={{
+                                padding: '7px 12px',
+                                borderRadius: '9px',
+                                border: '1px solid rgba(251,191,36,0.35)',
+                                background: 'rgba(251,191,36,0.1)',
+                                color: '#fcd34d',
+                                fontSize: '0.74rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {previewParticlesBlocked ? 'Quitar Partículas' : 'Probar Partículas STELLAR'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1457,8 +1626,8 @@ function UserSettings() {
 
         {/* RIGHT COLUMN: LIVE STICKY PREVIEW */}
         {activeTab !== 'account' && (
-          <div style={{ position: 'sticky', top: '90px' }}>
-            <div className="glass" style={{ padding: '18px', borderRadius: '20px' }}>
+          <div className="profile-studio-preview-col">
+            <div className="glass" style={{ padding: '18px', borderRadius: '20px', border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(15, 16, 28, 0.78)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', gap: '8px' }}>
                 <span style={{ fontSize: '0.72rem', letterSpacing: '0.08em', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                   Vista Previa en Vivo

@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, clearApiCache } from '@/lib/api';
+import { getSocket } from '@/lib/socket-client';
 import type { Post } from '@gremio-estelar/shared';
 
 // ==========================================================================
@@ -56,6 +57,11 @@ export function usePosts(options?: UsePostsOptions): UsePostsReturn {
   // NO incrementan la secuencia — de lo contrario, un loadMore en carrera con
   // la carga inicial descartaría la página base (feed mostrando solo pág. 2).
   const requestSeq = useRef(0);
+  const pendingLikesRef = useRef<Set<string>>(new Set());
+  const postsRef = useRef<Post[]>(posts);
+  postsRef.current = posts;
+  const userId = user?.id ?? null;
+  const prevUserIdRef = useRef<string | null>(userId);
 
   const fetchFeed = useCallback(async (pageNum = 1, append = false) => {
     if (!append) requestSeq.current += 1;
@@ -95,36 +101,57 @@ export function usePosts(options?: UsePostsOptions): UsePostsReturn {
 
   const handleLike = useCallback(async (postId: string, isLiked: boolean) => {
     if (!user) return;
+    if (pendingLikesRef.current.has(postId)) return;
+
+    const snapshot = postsRef.current.find(p => p.id === postId);
+    const prevLiked = snapshot ? Boolean(snapshot.isLikedByMe) : isLiked;
+    const prevCount = snapshot?._count?.likes ?? 0;
+
+    pendingLikesRef.current.add(postId);
+
     // Optimistic Update: update UI immediately
     setPosts(prev => prev.map(p => {
       if (p.id === postId) {
         return {
           ...p,
-          isLikedByMe: !isLiked,
-          _count: { ...p._count, likes: isLiked ? Math.max(0, p._count.likes - 1) : p._count.likes + 1 },
+          isLikedByMe: !prevLiked,
+          _count: { ...p._count, likes: prevLiked ? Math.max(0, prevCount - 1) : prevCount + 1 },
         };
       }
       return p;
     }));
 
     try {
-      if (isLiked) {
-        await apiFetch(`/posts/${postId}/unlike`, { method: 'POST' });
-      } else {
-        await apiFetch(`/posts/${postId}/like`, { method: 'POST' });
+      const endpoint = prevLiked ? `/posts/${postId}/unlike` : `/posts/${postId}/like`;
+      const res = await apiFetch<{ isLikedByMe?: boolean; likesCount?: number }>(endpoint, { method: 'POST' });
+
+      if (typeof res?.likesCount === 'number' || typeof res?.isLikedByMe === 'boolean') {
+        setPosts(prev => prev.map(p => {
+          if (p.id !== postId) return p;
+          return {
+            ...p,
+            isLikedByMe: typeof res.isLikedByMe === 'boolean' ? res.isLikedByMe : !prevLiked,
+            _count: {
+              ...p._count,
+              likes: typeof res.likesCount === 'number' ? res.likesCount : p._count.likes,
+            },
+          };
+        }));
       }
     } catch {
-      // Revert on failure
+      // Revert to exact snapshot on failure
       setPosts(prev => prev.map(p => {
         if (p.id === postId) {
           return {
             ...p,
-            isLikedByMe: isLiked,
-            _count: { ...p._count, likes: isLiked ? p._count.likes + 1 : Math.max(0, p._count.likes - 1) },
+            isLikedByMe: prevLiked,
+            _count: { ...p._count, likes: prevCount },
           };
         }
         return p;
       }));
+    } finally {
+      pendingLikesRef.current.delete(postId);
     }
   }, [user]);
 
@@ -152,13 +179,36 @@ export function usePosts(options?: UsePostsOptions): UsePostsReturn {
     fetchFeed(1, false);
   }, [fetchFeed]);
 
-  // Initial feed load — re-fetches when feedMode or user changes
+  // Initial feed load — re-fetches when feedMode, filterTag, or authenticated user changes
   useEffect(() => {
     if (!autoFetch) return;
+    if (prevUserIdRef.current !== userId) {
+      prevUserIdRef.current = userId;
+      clearApiCache();
+    }
     setPage(1);
     setLoading(true);
     fetchFeed(1, false);
-  }, [fetchFeed, autoFetch]);
+  }, [fetchFeed, autoFetch, userId]);
+
+  // Real-time like count sync across sessions
+  useEffect(() => {
+    const socket = getSocket();
+    if (!socket) return;
+    const onLikeUpdated = (payload: { postId?: string; likesCount?: number }) => {
+      if (!payload?.postId || typeof payload.likesCount !== 'number') return;
+      if (pendingLikesRef.current.has(payload.postId)) return;
+      setPosts(prev => prev.map(p => (
+        p.id === payload.postId
+          ? { ...p, _count: { ...p._count, likes: payload.likesCount! } }
+          : p
+      )));
+    };
+    socket.on('post:like-updated', onLikeUpdated);
+    return () => {
+      socket.off('post:like-updated', onLikeUpdated);
+    };
+  }, [userId]);
 
   return {
     posts,
