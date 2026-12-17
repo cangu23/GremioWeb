@@ -1,4 +1,5 @@
 import prisma from '../../database/prisma';
+import { getEffectivePlan } from '../subscriptions/platform-subscriptions.service';
 
 let isTableInitialized = false;
 const DISCORD_LINK_BONUS_REASON = 'DISCORD_LINK_BONUS';
@@ -100,7 +101,7 @@ export async function linkDiscordAccount(
     DELETE FROM cuentas_vinculadas WHERE gremio_user_id = ${userId} OR discord_id = ${discordId}
   `;
 
-  const effectivePlan = user.plan || 'FREE';
+  const effectivePlan = getEffectivePlan(user.plan, user.role);
 
   await prisma.$executeRaw`
     INSERT INTO cuentas_vinculadas (discord_id, gremio_username, gremio_user_id, gremio_plan, vinculado_en, ultimo_sync)

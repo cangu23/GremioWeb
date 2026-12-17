@@ -34,6 +34,7 @@ model User {
   avatarUrl     String?
   bio           String?
   bannerColor   String?
+  bannerUrl     String?
 
   // Note / status (Instagram-style note on avatar)
   note          String?

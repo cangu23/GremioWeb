@@ -17,6 +17,7 @@ export interface User {
   avatarUrl?: string | null;
   bio?: string | null;
   bannerColor?: string | null;
+  bannerUrl?: string | null;
   plan?: string;
   verifiedUntil?: string | Date | null;
   isVerified?: boolean;
@@ -51,6 +52,7 @@ export interface PublicUser {
   profileTheme?: string | null;
   profileParticles?: string | null;
   bannerColor?: string | null;
+  bannerUrl?: string | null;
 }
 
 export interface UpdateUserPayload {

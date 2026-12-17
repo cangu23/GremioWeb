@@ -14,6 +14,15 @@ import {
   getXpMultiplier,
   getPlanLabel,
   canUseBannerImage,
+  canUseAvatarGif,
+  canUseBannerGif,
+  canUseProfileParticles,
+  canChangeDisplayName,
+  canUseProfileBg,
+  getRequiredPlanForProfileBg,
+  isAnimatedImageUrl,
+  PROFILE_BG_DEFAULT,
+  PROFILE_BG_PRESETS,
 } from '@gremio-estelar/shared/plans';
 
 describe('Shared Security & Role Contracts', () => {
@@ -184,6 +193,57 @@ describe('Shared Plan & Economy Contracts', () => {
       const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
       expect(isNewUser(fiveDaysAgo, 3)).toBe(false);
       expect(isNewUser(fiveDaysAgo, 10)).toBe(true);
+    });
+  });
+
+  describe('Profile Customization & GIF Benefit Gates', () => {
+    it('detects animated image URLs accurately', () => {
+      expect(isAnimatedImageUrl('https://cdn.example.com/avatar.gif')).toBe(true);
+      expect(isAnimatedImageUrl('https://cdn.example.com/banner.GIF?v=2')).toBe(true);
+      expect(isAnimatedImageUrl('data:image/gif;base64,R0lGODlh')).toBe(true);
+      expect(isAnimatedImageUrl('https://cdn.example.com/avatar.webp')).toBe(false);
+      expect(isAnimatedImageUrl('')).toBe(false);
+    });
+
+    it('gates avatar GIFs to ASTRO+ and banner GIFs to NOVA+', () => {
+      expect(canUseAvatarGif('FREE', 'USER')).toBe(false);
+      expect(canUseAvatarGif('ASTRO', 'USER')).toBe(true);
+      expect(canUseBannerGif('FREE', 'USER')).toBe(false);
+      expect(canUseBannerGif('ASTRO', 'USER')).toBe(false);
+      expect(canUseBannerGif('NOVA', 'USER')).toBe(true);
+      expect(canUseBannerGif('FREE', 'ADMIN')).toBe(true);
+    });
+
+    it('gates cosmic particles to STELLAR only', () => {
+      expect(canUseProfileParticles('FREE', 'USER')).toBe(false);
+      expect(canUseProfileParticles('ASTRO', 'USER')).toBe(false);
+      expect(canUseProfileParticles('NOVA', 'USER')).toBe(false);
+      expect(canUseProfileParticles('STELLAR', 'USER')).toBe(true);
+      expect(canUseProfileParticles('FREE', 'STAFF')).toBe(true);
+    });
+
+    it('gates displayName changes to ASTRO+ or staff', () => {
+      expect(canChangeDisplayName('FREE', 'USER')).toBe(false);
+      expect(canChangeDisplayName('FREE', 'VTUBER')).toBe(false);
+      expect(canChangeDisplayName('ASTRO', 'USER')).toBe(true);
+      expect(canChangeDisplayName('FREE', 'MOD')).toBe(true);
+    });
+
+    it('validates profileBg tiers and rejects arbitrary/unowned presets', () => {
+      const cyber = PROFILE_BG_PRESETS.find((p) => p.id === 'cyber')!;
+      const imperial = PROFILE_BG_PRESETS.find((p) => p.id === 'imperial')!;
+
+      expect(getRequiredPlanForProfileBg(PROFILE_BG_DEFAULT)).toBe('FREE');
+      expect(getRequiredPlanForProfileBg(cyber.value)).toBe('NOVA');
+      expect(getRequiredPlanForProfileBg(imperial.value)).toBe('STELLAR');
+      expect(getRequiredPlanForProfileBg('linear-gradient(red, blue)')).toBeNull();
+
+      expect(canUseProfileBg('FREE', 'USER', cyber.value)).toBe(false);
+      expect(canUseProfileBg('ASTRO', 'USER', cyber.value)).toBe(false);
+      expect(canUseProfileBg('NOVA', 'USER', cyber.value)).toBe(true);
+      expect(canUseProfileBg('NOVA', 'USER', imperial.value)).toBe(false);
+      expect(canUseProfileBg('STELLAR', 'USER', imperial.value)).toBe(true);
+      expect(canUseProfileBg('STELLAR', 'USER', 'linear-gradient(red, blue)')).toBe(false);
     });
   });
 });

@@ -243,7 +243,7 @@ export const updateUserProfile = async (userId: string, data: UpdateUserPayload)
   return prisma.$transaction(async (tx) => {
     // Fields that go directly on the User model
     const userFields = [
-      'displayName', 'avatarUrl', 'bio', 'bannerColor', 'displayedRole',
+      'displayName', 'avatarUrl', 'bio', 'bannerColor', 'bannerUrl', 'displayedRole',
       'profileFrame', 'profileBg', 'profileMusic', 'profilePet', 'profileParticles', 'profileTheme', 'activeTitle'
     ];
     // Fields that specifically belong to creator profiles (VTuberProfile / StreamerProfile)

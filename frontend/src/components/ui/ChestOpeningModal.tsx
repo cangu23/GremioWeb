@@ -75,6 +75,11 @@ export default function ChestOpeningModal({ isOpen, onClose, chestData }: ChestO
   useEffect(() => {
     if (isOpen) {
       setStage('IDLE');
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = prevOverflow || '';
+      };
     }
   }, [isOpen]);
 
@@ -116,10 +121,14 @@ export default function ChestOpeningModal({ isOpen, onClose, chestData }: ChestO
     }, 900);
   };
 
+  const isRevealed = stage === 'REVEALED';
+
   const modalContent = (
     <div style={{
       position: 'fixed',
       inset: 0,
+      width: '100vw',
+      height: '100dvh',
       zIndex: 99999,
       display: 'flex',
       alignItems: 'center',
@@ -127,7 +136,9 @@ export default function ChestOpeningModal({ isOpen, onClose, chestData }: ChestO
       background: 'rgba(5, 5, 10, 0.88)',
       backdropFilter: 'blur(16px)',
       animation: 'fadeIn 0.3s ease',
-      padding: '20px',
+      padding: '16px',
+      overflowY: 'auto',
+      overscrollBehavior: 'contain',
     }}>
       <style>{`
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -172,38 +183,40 @@ export default function ChestOpeningModal({ isOpen, onClose, chestData }: ChestO
         position: 'relative',
         width: '100%',
         maxWidth: '480px',
+        maxHeight: 'calc(100dvh - 32px)',
+        overflowY: 'auto',
+        margin: 'auto',
         borderRadius: '24px',
         background: config.bgGradient,
         border: `2px solid ${config.accentBorder}`,
         boxShadow: `0 0 50px ${config.glow}`,
-        padding: '32px 24px',
+        padding: isRevealed ? '22px 20px' : '32px 24px',
         textAlign: 'center',
         color: '#fff',
-        overflow: 'hidden',
         animation: 'cosmicPulse 3s infinite ease-in-out',
       }}>
         {/* Top Header Badge */}
         <div style={{
           display: 'inline-block',
-          padding: '6px 16px',
+          padding: '5px 14px',
           borderRadius: '20px',
           background: 'rgba(0, 0, 0, 0.4)',
           border: `1px solid ${config.accentBorder}`,
-          fontSize: '0.82rem',
+          fontSize: '0.78rem',
           fontWeight: 800,
           color: config.color,
           letterSpacing: '0.05em',
           textTransform: 'uppercase',
-          marginBottom: '20px',
+          marginBottom: isRevealed ? '12px' : '20px',
         }}>
           {config.badge}
         </div>
 
-        <h2 style={{ fontSize: '1.8rem', fontWeight: 900, marginBottom: '6px', color: '#fff' }}>
+        <h2 style={{ fontSize: isRevealed ? '1.45rem' : '1.8rem', fontWeight: 900, marginBottom: '4px', color: '#fff' }}>
           {config.name}
         </h2>
-        <p style={{ fontSize: '0.88rem', color: 'rgba(255, 255, 255, 0.75)', marginBottom: '24px' }}>
-          {stage === 'IDLE' ? '¡Toca el cofre para desbloquear tus tesoros estelares!' : '¡Descubriendo recompensas épicas!'}
+        <p style={{ fontSize: '0.86rem', color: 'rgba(255, 255, 255, 0.75)', marginBottom: isRevealed ? '16px' : '24px' }}>
+          {stage === 'IDLE' ? '¡Toca el cofre para desbloquear tus tesoros estelares!' : isRevealed ? '¡Tesoro estelar desbloqueado!' : '¡Descubriendo recompensas épicas!'}
         </p>
 
         {/* ── Chest Graphic Representation ── */}
@@ -211,12 +224,12 @@ export default function ChestOpeningModal({ isOpen, onClose, chestData }: ChestO
           onClick={handleOpen}
           style={{
             position: 'relative',
-            width: '160px',
-            height: '160px',
-            margin: '0 auto 28px',
+            width: isRevealed ? '96px' : '160px',
+            height: isRevealed ? '96px' : '160px',
+            margin: isRevealed ? '0 auto 14px' : '0 auto 28px',
             cursor: stage === 'IDLE' ? 'pointer' : 'default',
             animation: stage === 'OPENING' ? 'chestShake 0.9s cubic-bezier(0.36, 0.07, 0.19, 0.97)' : 'none',
-            transition: 'transform 0.2s ease',
+            transition: 'all 0.25s ease',
           }}
           onMouseEnter={(e) => { if (stage === 'IDLE') e.currentTarget.style.transform = 'scale(1.08)'; }}
           onMouseLeave={(e) => { if (stage === 'IDLE') e.currentTarget.style.transform = 'scale(1)'; }}
@@ -225,7 +238,7 @@ export default function ChestOpeningModal({ isOpen, onClose, chestData }: ChestO
           <div style={{
             position: 'absolute',
             inset: 0,
-            borderRadius: '20px',
+            borderRadius: isRevealed ? '16px' : '20px',
             background: `radial-gradient(circle at 50% 30%, ${config.color} 0%, rgba(0,0,0,0.8) 100%)`,
             border: `3px solid ${config.accentBorder}`,
             boxShadow: `0 10px 30px ${config.glow}, inset 0 0 20px rgba(0,0,0,0.6)`,
@@ -236,7 +249,7 @@ export default function ChestOpeningModal({ isOpen, onClose, chestData }: ChestO
           }}>
             {/* Chest Lock Ornament */}
             <div style={{
-              fontSize: '4.5rem',
+              fontSize: isRevealed ? '2.8rem' : '4.5rem',
               filter: `drop-shadow(0 0 15px ${config.color})`,
               userSelect: 'none',
             }}>

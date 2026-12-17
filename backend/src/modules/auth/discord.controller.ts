@@ -9,10 +9,34 @@ import env from '../../config/env';
 const DISCORD_AUTH_URL = 'https://discord.com/api/oauth2/authorize';
 
 /**
+ * Resolve the public backend base URL reliably behind reverse proxies (Render, Cloudflare, etc.)
+ */
+export function getPublicBackendUrl(req: Request): string {
+  const configured = (env.BACKEND_URL || '').trim().replace(/\/+$/, '');
+  const isProd = process.env.NODE_ENV === 'production';
+  const isLocalConfigured = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured);
+
+  if (configured && (!isProd || !isLocalConfigured)) {
+    return configured;
+  }
+
+  const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
+  const forwardedHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
+  const host = forwardedHost || req.get('host');
+  const proto = forwardedProto || req.protocol || 'https';
+
+  if (host) {
+    return `${proto}://${host}`;
+  }
+
+  return configured || 'http://localhost:4000';
+}
+
+/**
  * Get the Discord callback URI consistently
  */
-const getRedirectUri = () => `${env.BACKEND_URL}/api/auth/discord/callback`;
-const getConnectRedirectUri = () => `${env.BACKEND_URL}/api/auth/discord/connect/callback`;
+const getRedirectUri = (req: Request) => `${getPublicBackendUrl(req)}/api/auth/discord/callback`;
+const getConnectRedirectUri = (req: Request) => `${getPublicBackendUrl(req)}/api/auth/discord/connect/callback`;
 
 /**
  * Redirect user to Discord OAuth consent page with CSRF state verification
@@ -31,7 +55,7 @@ export const redirectToDiscord = (req: Request, res: Response) => {
   res.cookie('discord_oauth_state', state, {
     httpOnly: true,
     secure: isSecure,
-    sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
+    sameSite: 'lax',
     path: '/',
     maxAge: 10 * 60 * 1000, // 10 minutos de validez
   });
@@ -40,7 +64,7 @@ export const redirectToDiscord = (req: Request, res: Response) => {
     res.cookie('discord_oauth_ref', String(req.query.ref).slice(0, 50), {
       httpOnly: true,
       secure: isSecure,
-      sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
+      sameSite: 'lax',
       path: '/',
       maxAge: 10 * 60 * 1000,
     });
@@ -50,7 +74,7 @@ export const redirectToDiscord = (req: Request, res: Response) => {
     res.cookie('discord_oauth_remember', '0', {
       httpOnly: true,
       secure: isSecure,
-      sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
+      sameSite: 'lax',
       path: '/',
       maxAge: 10 * 60 * 1000,
     });
@@ -60,7 +84,7 @@ export const redirectToDiscord = (req: Request, res: Response) => {
 
   const params = new URLSearchParams({
     client_id: env.DISCORD_CLIENT_ID,
-    redirect_uri: getRedirectUri(),
+    redirect_uri: getRedirectUri(req),
     response_type: 'code',
     scope: 'identify email',
     prompt: 'consent',
@@ -73,7 +97,16 @@ export const redirectToDiscord = (req: Request, res: Response) => {
 /**
  * Handle Discord OAuth callback with CSRF state verification
  */
-export const handleDiscordCallback = async (req: Request, res: Response, next: NextFunction) => {
+export const handleDiscordCallback = async (req: Request, res: Response, _next: NextFunction) => {
+  // If this callback belongs to a Discord account-link flow ("Conectar Discord"),
+  // route it cleanly to handleDiscordConnectCallback using the shared redirect URI.
+  if (
+    String(req.query.state || '').startsWith('connect_') ||
+    (req.cookies?.discord_connect_state && !req.cookies?.discord_oauth_state)
+  ) {
+    return handleDiscordConnectCallback(req, res);
+  }
+
   try {
     const { code, state, error } = req.query;
     const storedState = req.cookies?.discord_oauth_state;
@@ -94,7 +127,7 @@ export const handleDiscordCallback = async (req: Request, res: Response, next: N
     }
 
     const clientIp = req.ip || req.socket.remoteAddress;
-    const authResponse = await DiscordService.authenticateWithDiscord(code as string, getRedirectUri(), ref, clientIp, rememberMe);
+    const authResponse = await DiscordService.authenticateWithDiscord(code as string, getRedirectUri(req), ref, clientIp, rememberMe);
 
     // Set refresh token using unified secure cookie options
     res.cookie('refreshToken', authResponse.refreshToken, getRefreshCookieOptions(req, rememberMe));
@@ -109,18 +142,71 @@ export const handleDiscordCallback = async (req: Request, res: Response, next: N
 };
 
 /**
+ * Paso previo autenticado vía fetch/Bearer desde /settings: emite un token
+ * efímero de 2 minutos para iniciar el redirect top-level OAuth sin exponer
+ * el access token ni depender de headers Authorization en navegaciones <a>.
+ */
+export const initDiscordConnect = (req: Request, res: Response) => {
+  const userId = (req as any).user?.id;
+  if (!userId) {
+    return res.status(401).json({ message: 'Debes iniciar sesión para conectar Discord.' });
+  }
+  if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) {
+    return res.status(503).json({ message: 'Integración con Discord no configurada en el servidor.' });
+  }
+
+  const initToken = jwt.sign(
+    {
+      userId,
+      nonce: crypto.randomBytes(16).toString('hex'),
+      purpose: 'discord_connect_init',
+    },
+    env.JWT_ACCESS_SECRET,
+    { expiresIn: '2m' }
+  );
+
+  const connectUrl = `${getPublicBackendUrl(req)}/api/auth/discord/connect?token=${encodeURIComponent(initToken)}`;
+  return res.json({ connectUrl });
+};
+
+/**
  * Redirige al usuario logueado a autorizar la vinculación de su Discord desde /settings
  */
 export const redirectToDiscordConnect = (req: Request, res: Response) => {
-  const userId = (req as any).user?.id;
-  if (!userId) {
-    return res.redirect(`${env.FRONTEND_URL}/login?error=Debes+iniciar+sesion`);
-  }
-  if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) {
-    return res.redirect(`${env.FRONTEND_URL}/settings?error=Discord+no+configurado`);
+  let userId: string | undefined = (req as any).user?.id;
+
+  if (!userId && typeof req.query.token === 'string' && req.query.token) {
+    try {
+      const decoded = jwt.verify(req.query.token, env.JWT_ACCESS_SECRET) as {
+        userId?: string;
+        purpose?: string;
+      };
+      if (decoded.purpose === 'discord_connect_init' && decoded.userId) {
+        userId = decoded.userId;
+      }
+    } catch {
+      userId = undefined;
+    }
   }
 
-  const state = crypto.randomBytes(32).toString('hex');
+  if (!userId && req.headers.authorization?.startsWith('Bearer ')) {
+    try {
+      const bearer = req.headers.authorization.split(' ')[1];
+      const decoded = jwt.verify(bearer, env.JWT_ACCESS_SECRET) as { userId?: string };
+      if (decoded.userId) userId = decoded.userId;
+    } catch {
+      userId = undefined;
+    }
+  }
+
+  if (!userId) {
+    return res.redirect(`${env.FRONTEND_URL}/settings?error=${encodeURIComponent('Sesión expirada. Intenta conectar Discord nuevamente.')}`);
+  }
+  if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) {
+    return res.redirect(`${env.FRONTEND_URL}/settings?error=${encodeURIComponent('Integración con Discord no configurada en el servidor.')}`);
+  }
+
+  const state = `connect_${crypto.randomBytes(24).toString('hex')}`;
   const isProduction = process.env.NODE_ENV === 'production';
   const isSecure = isProduction || req.secure || req.headers['x-forwarded-proto'] === 'https';
 
@@ -133,14 +219,16 @@ export const redirectToDiscordConnect = (req: Request, res: Response) => {
   res.cookie('discord_connect_state', signedStateToken, {
     httpOnly: true,
     secure: isSecure,
-    sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
+    sameSite: 'lax',
     path: '/',
     maxAge: 10 * 60 * 1000,
   });
 
+  // Usamos la misma redirect_uri principal (/api/auth/discord/callback) para garantizar
+  // compatibilidad con la lista de Redirect URIs registradas en Discord Developer Portal.
   const params = new URLSearchParams({
     client_id: env.DISCORD_CLIENT_ID,
-    redirect_uri: getConnectRedirectUri(),
+    redirect_uri: getRedirectUri(req),
     response_type: 'code',
     scope: 'identify',
     prompt: 'consent',
@@ -187,8 +275,12 @@ export const handleDiscordConnectCallback = async (req: Request, res: Response) 
       return res.redirect(`${env.FRONTEND_URL}/settings?error=state_mismatch`);
     }
 
+    const redirectUri = req.path.includes('/connect/callback')
+      ? getConnectRedirectUri(req)
+      : getRedirectUri(req);
+
     // Obtener datos del usuario de Discord
-    const tokenData = await DiscordService.exchangeCode(code as string, getConnectRedirectUri());
+    const tokenData = await DiscordService.exchangeCode(code as string, redirectUri);
     const discordUser = await DiscordService.fetchDiscordUser(tokenData.access_token);
 
     // Guardar vinculación y otorgar bono

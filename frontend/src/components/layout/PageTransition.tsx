@@ -112,7 +112,7 @@ export default function PageTransition({ children }: { children: React.ReactNode
       <div
         style={{
           opacity: mounted ? 1 : 0,
-          translate: mounted ? '0 0' : '0 10px',
+          translate: mounted ? 'none' : '0 10px',
           transition: 'opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1), translate 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >

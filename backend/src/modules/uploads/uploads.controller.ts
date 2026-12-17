@@ -2,10 +2,11 @@ import { Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { optimizeImage } from '../../lib/media-engine';
+import { optimizeImage, isAnimatedBuffer, CropOptions } from '../../lib/media-engine';
 import { ioContext } from '../../websocket/socket.server';
 import prisma from '../../database/prisma';
-import { PLATFORM_PLANS, getEffectivePlan, planMeetsOrExceeds } from '../subscriptions/platform-subscriptions.service';
+import { PLATFORM_PLANS, getEffectivePlan } from '../subscriptions/platform-subscriptions.service';
+import { canUseBannerImage, canUseBannerGif, canUseAvatarGif } from '@gremio-estelar/shared';
 
 // Allowed MIME types
 const ALLOWED_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -87,23 +88,60 @@ async function handleUpload(
     }
 
     const user = (req as any).user;
-    const isGif = req.file.mimetype === 'image/gif';
-    const effectivePlan = user ? getEffectivePlan(user.plan, user.role) : 'FREE';
-    const isPrivileged = effectivePlan !== 'FREE';
+    const isGif = req.file.mimetype === 'image/gif' || isAnimatedBuffer(req.file.buffer);
+    const isBanner = folder === 'banners' || folder === 'banner';
+
+    // ── Beneficios de banner e imagen animada (GIF) según plan/rol ──
+    if (isBanner && !canUseBannerImage(user?.plan, user?.role)) {
+      res.status(403).json({
+        status: 'error',
+        message: 'Las imágenes de banner son exclusivas de miembros con Plan Astro o superior y Creadores.',
+      });
+      return;
+    }
 
     // Restringir GIFs según el beneficio prometido de cada plan:
-    //  - Posts/general: GIF con cualquier plan premium (ASTRO+) ✓
+    //  - Avatares/posts/general: GIF con ASTRO+ ✓
     //  - Banners: GIF solo a partir de NOVA (el plan promete "Banner GIF animado")
-    const isBanner = folder === 'banners' || folder === 'banner';
-    const bannerGifAllowed = isBanner ? planMeetsOrExceeds(effectivePlan, 'NOVA') : isPrivileged;
-
-    if (isGif && !bannerGifAllowed && folder !== 'pets' && folder !== 'stickers') {
+    if (isGif && folder !== 'pets' && folder !== 'stickers') {
       if (isBanner) {
-        res.status(403).json({ status: 'error', message: 'Los banners animados (GIF) son exclusivos de los Planes Nova Pro y Stellar Elite.' });
+        if (!canUseBannerGif(user?.plan, user?.role)) {
+          res.status(403).json({
+            status: 'error',
+            message: 'Los banners animados (GIF) son exclusivos de los Planes Nova Pro y Stellar Elite.',
+          });
+          return;
+        }
+      } else if (!canUseAvatarGif(user?.plan, user?.role)) {
+        res.status(403).json({
+          status: 'error',
+          message: 'Usar GIFs es una función exclusiva para miembros Premium (Plan Astro o superior).',
+        });
         return;
       }
-      res.status(403).json({ status: 'error', message: 'Usar GIFs es una función exclusiva para miembros Premium.' });
-      return;
+    }
+
+    // Parse optional crop metadata sent from ImageCropperModal
+    let parsedCrop: CropOptions | undefined;
+    if (req.body?.crop) {
+      try {
+        const raw = typeof req.body.crop === 'string' ? JSON.parse(req.body.crop) : req.body.crop;
+        if (raw && typeof raw === 'object' && Number.isFinite(Number(raw.width)) && Number.isFinite(Number(raw.height))) {
+          parsedCrop = {
+            x: Math.max(0, Math.min(1, Number(raw.x) || 0)),
+            y: Math.max(0, Math.min(1, Number(raw.y) || 0)),
+            width: Math.max(0.01, Math.min(1, Number(raw.width))),
+            height: Math.max(0.01, Math.min(1, Number(raw.height))),
+            rotation: Number.isFinite(Number(raw.rotation)) ? Number(raw.rotation) : 0,
+            flipH: Boolean(raw.flipH),
+            flipV: Boolean(raw.flipV),
+            outputWidth: Number.isFinite(Number(raw.outputWidth)) ? Number(raw.outputWidth) : undefined,
+            outputHeight: Number.isFinite(Number(raw.outputHeight)) ? Number(raw.outputHeight) : undefined,
+          };
+        }
+      } catch {
+        parsedCrop = undefined;
+      }
     }
 
     // ── Límite diario de imágenes en publicaciones (beneficio del plan) ──
@@ -139,6 +177,7 @@ async function handleUpload(
       maxWidth: options.maxWidth,
       quality: options.quality,
       mimeType: req.file.mimetype,
+      crop: parsedCrop,
     });
 
     if (result.status === 'ok' && result.url) {

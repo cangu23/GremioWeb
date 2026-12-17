@@ -68,3 +68,75 @@ export function getPlanLabel(plan?: string | null, role?: string | null): string
   const effective = getEffectivePlan(plan, role);
   return PLAN_LABELS[effective] || PLAN_LABELS.FREE;
 }
+
+export const PROFILE_BG_DEFAULT = 'linear-gradient(180deg, #16132b 0%, #0d0b1a 100%)';
+
+export interface ProfileBgPreset {
+  id: string;
+  label: string;
+  value: string;
+  tier: 'NOVA' | 'STELLAR';
+}
+
+export const PROFILE_BG_PRESETS: ProfileBgPreset[] = [
+  { id: 'nebula', label: 'NEBULA DEEP', value: PROFILE_BG_DEFAULT, tier: 'NOVA' },
+  { id: 'cyber', label: 'CYBER GRID', value: 'linear-gradient(180deg, #0a1128 0%, #000411 100%)', tier: 'NOVA' },
+  { id: 'crimson', label: 'CRIMSON ECLIPSE', value: 'linear-gradient(180deg, #220b16 0%, #0c0408 100%)', tier: 'NOVA' },
+  { id: 'obsidian', label: 'OBSIDIAN VOID', value: 'linear-gradient(180deg, #121212 0%, #050505 100%)', tier: 'NOVA' },
+  { id: 'aurora', label: 'AURORA MIST', value: 'linear-gradient(180deg, #0a1e1b 0%, #040e0d 100%)', tier: 'NOVA' },
+  { id: 'imperial', label: 'ROYAL IMPERIAL', value: 'linear-gradient(180deg, #201704 0%, #0b0802 100%)', tier: 'STELLAR' },
+];
+
+/** Detecta si una URL o data-URI corresponde a una imagen animada (GIF / WebP animado). */
+export function isAnimatedImageUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim().toLowerCase();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('data:image/gif')) return true;
+  // Path sin query/hash termina en .gif, o incluye /gif/, f_gif, o animated=true
+  const withoutHash = trimmed.split('#')[0];
+  const pathPart = withoutHash.split('?')[0];
+  if (pathPart.endsWith('.gif')) return true;
+  if (withoutHash.includes('/gif/') || withoutHash.includes('f_gif') || /[?&]animated=true(&|$)/.test(withoutHash)) {
+    return true;
+  }
+  return false;
+}
+
+/** ¿Puede usar GIF animado en avatar / publicaciones? (Plan ASTRO o superior) */
+export function canUseAvatarGif(plan?: string | null, role?: string | null): boolean {
+  return planMeetsOrExceeds(plan, role, 'ASTRO');
+}
+
+/** ¿Puede usar GIF animado en banner? (Plan NOVA o superior) */
+export function canUseBannerGif(plan?: string | null, role?: string | null): boolean {
+  return planMeetsOrExceeds(plan, role, 'NOVA');
+}
+
+/** ¿Puede usar partículas cósmicas en perfil/tarjeta? (Plan STELLAR) */
+export function canUseProfileParticles(plan?: string | null, role?: string | null): boolean {
+  return planMeetsOrExceeds(plan, role, 'STELLAR');
+}
+
+/** ¿Puede cambiar su nombre en el Gremio tras la inscripción inicial? (ASTRO+ o Staff) */
+export function canChangeDisplayName(plan?: string | null, role?: string | null): boolean {
+  return planMeetsOrExceeds(plan, role, 'ASTRO') || isStaffRole(role);
+}
+
+/** Devuelve el plan requerido para un fondo de tarjeta, o null si no es un preset válido. */
+export function getRequiredPlanForProfileBg(bg?: string | null): 'FREE' | 'NOVA' | 'STELLAR' | null {
+  if (!bg || !bg.trim() || bg.trim() === PROFILE_BG_DEFAULT) {
+    return 'FREE';
+  }
+  const normalized = bg.trim();
+  const preset = PROFILE_BG_PRESETS.find((p) => p.value === normalized);
+  return preset ? preset.tier : null;
+}
+
+/** ¿Puede usar este fondo de tarjeta según su plan y rol? */
+export function canUseProfileBg(plan?: string | null, role?: string | null, bg?: string | null): boolean {
+  const required = getRequiredPlanForProfileBg(bg);
+  if (!required) return false;
+  if (required === 'FREE') return true;
+  return planMeetsOrExceeds(plan, role, required);
+}

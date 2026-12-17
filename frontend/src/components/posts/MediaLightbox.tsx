@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 
 interface MediaLightboxProps {
   src: string;
@@ -10,6 +11,7 @@ interface MediaLightboxProps {
 }
 
 export default function MediaLightbox({ src, alt = 'Media preview', isVideo = false, onClose }: MediaLightboxProps) {
+  const [mounted, setMounted] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -20,6 +22,10 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
   const initialDistance = useRef<number | null>(null);
   const initialZoom = useRef<number>(1);
   const lastTap = useRef<number>(0);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const resetZoom = useCallback(() => {
     setZoom(1);
@@ -164,7 +170,9 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
     setIsDragging(false);
   };
 
-  return (
+  if (!mounted || typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
       onClick={() => {
         if (!isDragging) onClose();
@@ -173,6 +181,8 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
       style={{
         position: 'fixed',
         inset: 0,
+        width: '100vw',
+        height: '100dvh',
         backgroundColor: 'rgba(0, 0, 0, 0.94)',
         backdropFilter: 'blur(14px)',
         WebkitBackdropFilter: 'blur(14px)',
@@ -416,6 +426,7 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
         <span>Doble toque / Rueda para zoom</span>
         <span>Pellizcar para ampliar</span>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

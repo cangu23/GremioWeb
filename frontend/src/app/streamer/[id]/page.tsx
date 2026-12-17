@@ -516,15 +516,20 @@ function StreamerPublicProfile() {
 
         {/* ═══════════════════ HERO BANNER ═══════════════════ */}
       <div style={{ position: 'relative' }}>
-        <div style={{
-          position: 'relative',
-          width: '100%',
-          height: 'clamp(220px, 32vw, 400px)',
-          background: bannerUrl
-            ? `url(${bannerUrl}) center/cover`
-            : 'linear-gradient(135deg, #1a1040, #302b63, #1a1040)',
-          overflow: 'hidden',
-        }}>
+        <div
+          onClick={() => { if (bannerUrl) setGalleryImage(bannerUrl); }}
+          title={bannerUrl ? 'Ver banner completo' : undefined}
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: 'clamp(220px, 32vw, 400px)',
+            background: bannerUrl
+              ? `url(${bannerUrl}) center/cover`
+              : 'linear-gradient(135deg, #1a1040, #302b63, #1a1040)',
+            overflow: 'hidden',
+            cursor: bannerUrl ? 'pointer' : 'default',
+          }}
+        >
           {/* Decorative rings */}
           <div style={{
             position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
@@ -618,19 +623,31 @@ function StreamerPublicProfile() {
           position: 'absolute', bottom: '-60px', left: '50%', transform: 'translateX(-50%)',
           zIndex: 3, textAlign: 'center',
         }}>
-          <div style={{
-            width: 'clamp(110px, 16vw, 150px)',
-            height: 'clamp(110px, 16vw, 150px)',
-            borderRadius: '50%',
-            background: avatarUrl ? 'transparent' : 'linear-gradient(135deg, var(--primary), var(--secondary))',
-            border: '4px solid var(--background)',
-            boxShadow: '0 8px 40px rgba(0,0,0,0.4), 0 0 40px rgba(138,43,226,0.15)',
-            margin: '0 auto 16px',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 'clamp(2.2rem, 4vw, 3.5rem)', color: 'white', fontWeight: 'bold',
-            overflow: 'hidden', position: 'relative',
-            transition: 'transform 0.3s ease, box-shadow 0.3s ease',
-          }}
+          <div
+            role={avatarUrl ? 'button' : undefined}
+            tabIndex={avatarUrl ? 0 : undefined}
+            title={avatarUrl ? 'Ver foto de perfil' : undefined}
+            onClick={() => { if (avatarUrl) setGalleryImage(avatarUrl); }}
+            onKeyDown={(e) => {
+              if (avatarUrl && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                setGalleryImage(avatarUrl);
+              }
+            }}
+            style={{
+              width: 'clamp(110px, 16vw, 150px)',
+              height: 'clamp(110px, 16vw, 150px)',
+              borderRadius: '50%',
+              background: avatarUrl ? 'transparent' : 'linear-gradient(135deg, var(--primary), var(--secondary))',
+              border: '4px solid var(--background)',
+              boxShadow: '0 8px 40px rgba(0,0,0,0.4), 0 0 40px rgba(138,43,226,0.15)',
+              margin: '0 auto 16px',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: 'clamp(2.2rem, 4vw, 3.5rem)', color: 'white', fontWeight: 'bold',
+              overflow: 'hidden', position: 'relative',
+              cursor: avatarUrl ? 'pointer' : 'default',
+              transition: 'transform 0.3s ease, box-shadow 0.3s ease',
+            }}
             onMouseEnter={(e) => {
               e.currentTarget.style.transform = 'scale(1.05)';
               e.currentTarget.style.boxShadow = '0 12px 60px rgba(138,43,226,0.3), 0 0 60px rgba(138,43,226,0.15)';

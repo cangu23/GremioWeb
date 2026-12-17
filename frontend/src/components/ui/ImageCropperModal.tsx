@@ -1,5 +1,10 @@
-import React, { useState, useRef, useEffect } from 'react';
+'use client';
+
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import type { CropMetadata } from '@/lib/hooks/useSocketMedia';
+
+export type { CropMetadata };
 
 interface ImageCropperModalProps {
   isOpen: boolean;
@@ -7,7 +12,7 @@ interface ImageCropperModalProps {
   cropType: 'avatar' | 'banner' | 'free';
   title?: string;
   isGif?: boolean;
-  onCropComplete: (croppedBlob: Blob) => void;
+  onCropComplete: (croppedBlob: Blob, cropMeta?: CropMetadata) => void;
   onClose: () => void;
 }
 
@@ -21,7 +26,7 @@ export default function ImageCropperModal({
   onClose,
 }: ImageCropperModalProps) {
   const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
+  const [viewportWidth, setViewportWidth] = useState(640);
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
   const [flipH, setFlipH] = useState(false);
@@ -29,50 +34,112 @@ export default function ImageCropperModal({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [processing, setProcessing] = useState(false);
+  const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [loadError, setLoadError] = useState(false);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const panStartRef = useRef({ x: 0, y: 0 });
 
-  // Detect GIF
-  const isGif = isGifProp || Boolean(
-    imageSrc && (
-      imageSrc.toLowerCase().includes('.gif') ||
-      imageSrc.startsWith('data:image/gif')
-    )
+  useEffect(() => {
+    setMounted(true);
+    const updateSize = () => setViewportWidth(window.innerWidth);
+    updateSize();
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev || '';
+    };
+  }, [isOpen]);
+
+  // Detect GIF reliably
+  const isGif = Boolean(
+    isGifProp ||
+      (imageSrc &&
+        (imageSrc.toLowerCase().split('?')[0].endsWith('.gif') ||
+          imageSrc.startsWith('data:image/gif') ||
+          imageSrc.toLowerCase().includes('/gif/') ||
+          imageSrc.toLowerCase().includes('f_gif')))
   );
 
-  // Aspect ratios
-  // Avatar: 1:1, Banner: 3:1 (e.g. 1200x400)
+  // Responsive frame dimensions matching target aspect ratio
   const targetAspect = cropType === 'avatar' ? 1 : cropType === 'banner' ? 3 : 1.5;
+  const maxFrameW = Math.min(cropType === 'banner' ? 480 : 310, Math.max(220, viewportWidth - 88));
+  const frameWidth = maxFrameW;
+  const frameHeight = Math.round(frameWidth / targetAspect);
 
+  const outW = cropType === 'banner' ? 1200 : cropType === 'avatar' ? 512 : 900;
+  const outH = cropType === 'banner' ? 400 : cropType === 'avatar' ? 512 : 600;
 
-
-  // Reset transforms when imageSrc or cropType changes
+  // Reset transforms and load image natural dimensions
   useEffect(() => {
-    if (imageSrc) {
-      setZoom(1);
-      setRotation(0);
-      setFlipH(false);
-      setFlipV(false);
-      setPan({ x: 0, y: 0 });
+    if (!imageSrc) return;
+    setZoom(1);
+    setRotation(0);
+    setFlipH(false);
+    setFlipV(false);
+    setPan({ x: 0, y: 0 });
+    setLoadError(false);
+    setNaturalSize({ w: 0, h: 0 });
 
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        imageRef.current = img;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      imageRef.current = img;
+      setNaturalSize({ w: img.naturalWidth || outW, h: img.naturalHeight || outH });
+    };
+    img.onerror = () => {
+      const fallbackImg = new Image();
+      fallbackImg.onload = () => {
+        imageRef.current = fallbackImg;
+        setNaturalSize({ w: fallbackImg.naturalWidth || outW, h: fallbackImg.naturalHeight || outH });
       };
-      img.onerror = () => {
-        const fallbackImg = new Image();
-        fallbackImg.onload = () => {
-          imageRef.current = fallbackImg;
-        };
-        fallbackImg.src = imageSrc;
+      fallbackImg.onerror = () => {
+        setLoadError(true);
       };
-      img.src = imageSrc;
-    }
-  }, [imageSrc, cropType]);
+      fallbackImg.src = imageSrc;
+    };
+    img.src = imageSrc;
+  }, [imageSrc, cropType, outW, outH]);
+
+  // Compute cover base dimensions accounting for 90°/270° rotation
+  const isSwapped = rotation % 180 !== 0;
+  const natW = naturalSize.w || outW;
+  const natH = naturalSize.h || outH;
+  const effW = isSwapped ? natH : natW;
+  const effH = isSwapped ? natW : natH;
+  const effAspect = effW / effH;
+
+  let baseW: number;
+  let baseH: number;
+  if (effAspect > targetAspect) {
+    baseH = frameHeight;
+    baseW = baseH * effAspect;
+  } else {
+    baseW = frameWidth;
+    baseH = baseW / effAspect;
+  }
+
+  const dispW = baseW * zoom;
+  const dispH = baseH * zoom;
+
+  const clampPan = useCallback(
+    (nextX: number, nextY: number) => {
+      const maxPanX = Math.max(40, (dispW - frameWidth) / 2 + 40);
+      const maxPanY = Math.max(40, (dispH - frameHeight) / 2 + 40);
+      return {
+        x: Math.max(-maxPanX, Math.min(maxPanX, nextX)),
+        y: Math.max(-maxPanY, Math.min(maxPanY, nextY)),
+      };
+    },
+    [dispW, dispH, frameWidth, frameHeight]
+  );
 
   // Dragging / Pan handling
   const handleMouseDown = (e: React.MouseEvent | React.TouchEvent) => {
@@ -89,105 +156,103 @@ export default function ImageCropperModal({
     const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
     const dx = clientX - dragStartRef.current.x;
     const dy = clientY - dragStartRef.current.y;
-    setPan({
-      x: panStartRef.current.x + dx,
-      y: panStartRef.current.y + dy,
+    setPan(clampPan(panStartRef.current.x + dx, panStartRef.current.y + dy));
+  };
+
+  const handleMouseUp = () => setIsDragging(false);
+
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    setZoom((prev) => {
+      const next = e.deltaY < 0 ? Math.min(prev + 0.12, 3.5) : Math.max(prev - 0.12, 0.75);
+      return Number(next.toFixed(2));
     });
   };
 
-  const handleMouseUp = () => {
-    setIsDragging(false);
+  // Compute exact normalized CropMetadata matching the preview
+  const computeCropMetadata = (): CropMetadata => {
+    const relLeft = 0.5 - (frameWidth / 2 + pan.x) / dispW;
+    const relTop = 0.5 - (frameHeight / 2 + pan.y) / dispH;
+    const relWidth = frameWidth / dispW;
+    const relHeight = frameHeight / dispH;
+
+    const nx = Math.max(0, Math.min(0.99, relLeft));
+    const ny = Math.max(0, Math.min(0.99, relTop));
+    const nw = Math.max(0.01, Math.min(1 - nx, relWidth));
+    const nh = Math.max(0.01, Math.min(1 - ny, relHeight));
+
+    return {
+      x: Number(nx.toFixed(5)),
+      y: Number(ny.toFixed(5)),
+      width: Number(nw.toFixed(5)),
+      height: Number(nh.toFixed(5)),
+      rotation: ((rotation % 360) + 360) % 360,
+      flipH,
+      flipV,
+      outputWidth: outW,
+      outputHeight: outH,
+    };
   };
 
-  // Wheel zoom
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    if (e.deltaY < 0) {
-      setZoom(prev => Math.min(prev + 0.1, 3.5));
-    } else {
-      setZoom(prev => Math.max(prev - 0.1, 0.5));
-    }
-  };
-
-  // Keep raw animated GIF without destroying animation
-  const handleKeepOriginalGif = async () => {
+  // Preserve animated GIF and optionally apply non-destructive crop metadata on backend/media-engine
+  const handleGifSubmit = async (withCrop: boolean) => {
     if (!imageSrc) return;
     setProcessing(true);
     try {
       const res = await fetch(imageSrc);
       const blob = await res.blob();
       const gifBlob = new Blob([blob], { type: 'image/gif' });
+      const meta = withCrop ? computeCropMetadata() : undefined;
       setProcessing(false);
-      onCropComplete(gifBlob);
+      onCropComplete(gifBlob, meta);
     } catch {
       setProcessing(false);
     }
   };
 
-  // Export cropped static image
-  const handleExport = async () => {
-    if (isGif && !imageRef.current) {
-      handleKeepOriginalGif();
-      return;
-    }
+  // Export cropped static WebP image matching the exact preview math
+  const handleExportStatic = async () => {
+    if (!imageSrc) return;
     setProcessing(true);
-
     try {
-      // Output dimensions
-      const outW = cropType === 'banner' ? 1200 : 500;
-      const outH = cropType === 'banner' ? 400 : 500;
-
-      const img = imageRef.current || new Image();
-      if (!img.src && imageSrc) img.src = imageSrc;
+      const img = imageRef.current;
+      if (!img) {
+        if (isGif) {
+          await handleGifSubmit(false);
+          return;
+        }
+        setProcessing(false);
+        return;
+      }
 
       const exportCanvas = document.createElement('canvas');
       exportCanvas.width = outW;
       exportCanvas.height = outH;
       const ctx = exportCanvas.getContext('2d');
-
       if (!ctx) throw new Error('No 2D context');
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-
-      // Draw background if transparent
-      ctx.fillStyle = '#121222';
+      ctx.fillStyle = '#0f0e1c';
       ctx.fillRect(0, 0, outW, outH);
 
-      // Save context
+      const scaleFactor = outW / frameWidth;
       ctx.save();
-      ctx.translate(outW / 2, outH / 2);
-
-      // Scale pan according to export resolution vs crop frame display resolution
-      const displayFrameW = cropType === 'banner' ? 480 : 300;
-      const scaleFactor = outW / displayFrameW;
-
-      ctx.translate(pan.x * scaleFactor, pan.y * scaleFactor);
+      ctx.translate(outW / 2 + pan.x * scaleFactor, outH / 2 + pan.y * scaleFactor);
+      ctx.scale(zoom, zoom);
       ctx.rotate((rotation * Math.PI) / 180);
       ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
 
-      const naturalW = img.naturalWidth || outW;
-      const naturalH = img.naturalHeight || outH;
-      const imgAspect = naturalW / naturalH;
-      let drawW: number;
-      let drawH: number;
-
-      if (imgAspect > targetAspect) {
-        drawH = outH * zoom;
-        drawW = drawH * imgAspect;
-      } else {
-        drawW = outW * zoom;
-        drawH = drawW / imgAspect;
-      }
-
-      ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+      const unrotW = (isSwapped ? baseH : baseW) * scaleFactor;
+      const unrotH = (isSwapped ? baseW : baseH) * scaleFactor;
+      ctx.drawImage(img, -unrotW / 2, -unrotH / 2, unrotW, unrotH);
       ctx.restore();
 
       exportCanvas.toBlob(
         (blob) => {
           setProcessing(false);
           if (blob) {
-            onCropComplete(blob);
+            onCropComplete(blob, computeCropMetadata());
           }
         },
         'image/webp',
@@ -200,8 +265,8 @@ export default function ImageCropperModal({
 
   if (!isOpen || !imageSrc || !mounted || typeof document === 'undefined') return null;
 
-  const frameWidth = cropType === 'banner' ? 480 : 300;
-  const frameHeight = cropType === 'banner' ? 160 : 300;
+  const imgCssW = isSwapped ? baseH : baseW;
+  const imgCssH = isSwapped ? baseW : baseH;
 
   return createPortal(
     <div
@@ -209,60 +274,94 @@ export default function ImageCropperModal({
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.88)',
-        backdropFilter: 'blur(10px)',
+        width: '100vw',
+        height: '100dvh',
+        backgroundColor: 'rgba(4, 4, 12, 0.88)',
+        backdropFilter: 'blur(12px)',
         zIndex: 99999,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '16px',
+        overflowY: 'auto',
+        overscrollBehavior: 'contain',
         animation: 'fadeIn 0.2s ease-out',
       }}
     >
       <div
-        onClick={e => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%',
-          maxWidth: '560px',
-          background: '#16162a',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          borderRadius: '20px',
-          boxShadow: '0 24px 60px rgba(0,0,0,0.6)',
-          overflow: 'hidden',
+          maxWidth: '580px',
+          maxHeight: 'calc(100dvh - 32px)',
+          overflowY: 'auto',
+          margin: 'auto',
+          background: 'linear-gradient(180deg, #17162c 0%, #10101f 100%)',
+          border: '1px solid rgba(139, 92, 246, 0.25)',
+          borderRadius: '22px',
+          boxShadow: '0 24px 70px rgba(0,0,0,0.75), 0 0 40px rgba(139, 92, 246, 0.14)',
           display: 'flex',
           flexDirection: 'column',
-          animation: 'fadeInUp 0.25s ease-out',
+          animation: 'fadeInUp 0.22s ease-out',
         }}
       >
         {/* HEADER */}
-        <div style={{
-          padding: '18px 24px',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}>
+        <div
+          style={{
+            padding: '16px 22px',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+          }}
+        >
           <div>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0, color: '#fff' }}>
-              {title}
-            </h3>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-              {cropType === 'avatar' ? 'Ajusta tu foto de perfil (1:1)' : 'Ajusta tu banner (3:1)'}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <h3 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: '#fff' }}>
+                {title}
+              </h3>
+              {isGif && (
+                <span
+                  style={{
+                    fontSize: '0.66rem',
+                    fontWeight: 800,
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    background: 'linear-gradient(135deg, rgba(236,72,153,0.28), rgba(139,92,246,0.28))',
+                    border: '1px solid rgba(244,114,182,0.45)',
+                    color: '#f9a8d4',
+                    letterSpacing: '0.04em',
+                  }}
+                >
+                  GIF ANIMADO
+                </span>
+              )}
+            </div>
+            <span style={{ fontSize: '0.76rem', color: 'rgba(226,232,240,0.65)' }}>
+              {cropType === 'avatar'
+                ? 'Arrastra, haz zoom o gira para encuadrar tu avatar (1:1)'
+                : cropType === 'banner'
+                  ? 'Arrastra, haz zoom o gira para encuadrar tu banner (3:1)'
+                  : 'Ajusta el encuadre de tu imagen'}
             </span>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Cerrar editor"
             style={{
               background: 'rgba(255,255,255,0.06)',
-              border: 'none',
-              color: 'var(--text-muted)',
+              border: '1px solid rgba(255,255,255,0.1)',
+              color: '#cbd5e1',
               borderRadius: '50%',
-              width: '32px',
-              height: '32px',
+              width: '34px',
+              height: '34px',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
             }}
           >
             ✕
@@ -271,19 +370,23 @@ export default function ImageCropperModal({
 
         {/* GIF NOTICE BANNER */}
         {isGif && (
-          <div style={{
-            padding: '10px 20px',
-            background: 'rgba(236,72,153,0.12)',
-            borderBottom: '1px solid rgba(236,72,153,0.25)',
-            color: '#f472b6',
-            fontSize: '0.82rem',
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}>
-            <span>✨</span>
-            <span><strong>GIF Animado detectado:</strong> Puedes conservarlo animado o recortarlo como imagen fija.</span>
+          <div
+            style={{
+              padding: '9px 20px',
+              background: 'rgba(236,72,153,0.1)',
+              borderBottom: '1px solid rgba(236,72,153,0.22)',
+              color: '#f9a8d4',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <span>✦</span>
+            <span>
+              Puedes encuadrar, hacer zoom o rotar el GIF y se conservará animado al guardar.
+            </span>
           </div>
         )}
 
@@ -298,165 +401,269 @@ export default function ImageCropperModal({
           onTouchEnd={handleMouseUp}
           onWheel={handleWheel}
           style={{
-            padding: '24px',
-            background: '#0d0d18',
+            padding: '22px 16px',
+            background: '#090913',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             position: 'relative',
             cursor: isDragging ? 'grabbing' : 'grab',
             userSelect: 'none',
-            minHeight: '320px',
+            minHeight: cropType === 'banner' ? '230px' : '340px',
             overflow: 'hidden',
+            touchAction: 'none',
           }}
         >
-          {/* Crop Frame Box */}
-          <div
-            style={{
-              width: `${frameWidth}px`,
-              height: `${frameHeight}px`,
-              borderRadius: cropType === 'avatar' ? '50%' : '12px',
-              border: '2px dashed var(--primary)',
-              boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.65)',
-              position: 'relative',
-              overflow: 'hidden',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              pointerEvents: 'none',
-              zIndex: 2,
-            }}
-          >
-            {/* Smooth 60fps image element preview with zero flickering */}
-            <img
-              src={imageSrc}
-              alt="Cropper Preview"
-              draggable={false}
+          {loadError ? (
+            <div style={{ textAlign: 'center', color: '#f87171', fontSize: '0.85rem', padding: '20px' }}>
+              No se pudo cargar la imagen para editar (posible bloqueo CORS del enlace externo).
+            </div>
+          ) : (
+            <div
               style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                borderRadius: cropType === 'avatar' ? '50%' : '12px',
-                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg) scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})`,
-                transition: isDragging ? 'none' : 'transform 0.1s ease-out',
+                width: `${frameWidth}px`,
+                height: `${frameHeight}px`,
+                borderRadius: cropType === 'avatar' ? '50%' : '14px',
+                border: '2px solid rgba(167, 139, 250, 0.9)',
+                boxShadow: '0 0 0 9999px rgba(5, 5, 12, 0.72), 0 0 24px rgba(139, 92, 246, 0.35)',
+                position: 'relative',
+                overflow: 'hidden',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
                 pointerEvents: 'none',
-                userSelect: 'none',
+                zIndex: 2,
               }}
-            />
-          </div>
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={imageSrc}
+                alt="Vista previa de recorte"
+                draggable={false}
+                style={{
+                  width: `${imgCssW}px`,
+                  height: `${imgCssH}px`,
+                  maxWidth: 'none',
+                  maxHeight: 'none',
+                  objectFit: 'fill',
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg) scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})`,
+                  transition: isDragging ? 'none' : 'transform 0.08s ease-out',
+                  pointerEvents: 'none',
+                  userSelect: 'none',
+                  flexShrink: 0,
+                }}
+              />
+
+              {/* Subtle rule-of-thirds guide grid */}
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  backgroundImage:
+                    'linear-gradient(to right, rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.1) 1px, transparent 1px)',
+                  backgroundSize: '33.33% 33.33%',
+                  opacity: isDragging ? 0.65 : 0.25,
+                  transition: 'opacity 0.2s',
+                  pointerEvents: 'none',
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {/* CONTROLS */}
-        <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {/* Zoom Slider */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', minWidth: '48px' }}>Zoom</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
+              style={miniZoomBtnStyle}
+              title="Alejar"
+            >
+              −
+            </button>
             <input
               type="range"
-              min="0.5"
-              max="3"
+              min="0.75"
+              max="3.5"
               step="0.05"
               value={zoom}
-              onChange={e => setZoom(parseFloat(e.target.value))}
+              onChange={(e) => setZoom(parseFloat(e.target.value))}
               style={{ flex: 1, accentColor: 'var(--primary)', cursor: 'pointer' }}
             />
-            <span style={{ fontSize: '0.8rem', fontWeight: 600, minWidth: '40px', textAlign: 'right' }}>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(3.5, Number((z + 0.15).toFixed(2))))}
+              style={miniZoomBtnStyle}
+              title="Acercar"
+            >
+              +
+            </button>
+            <span style={{ fontSize: '0.78rem', fontWeight: 700, minWidth: '44px', textAlign: 'right', color: '#e2e8f0' }}>
               {Math.round(zoom * 100)}%
             </span>
           </div>
 
-          {/* Quick Transform Action Buttons */}
-          <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+          {/* Transform Buttons */}
+          <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={() => setRotation(prev => (prev - 90 + 360) % 360)}
+              onClick={() => setRotation((prev) => (prev + 270) % 360)}
               style={actionBtnStyle}
-              title="Rotar a la izquierda"
+              title="Rotar 90° a la izquierda"
             >
-              ⟲ Rotar -90°
+              ⟲ −90°
             </button>
             <button
               type="button"
-              onClick={() => setRotation(prev => (prev + 90) % 360)}
+              onClick={() => setRotation((prev) => (prev + 90) % 360)}
               style={actionBtnStyle}
-              title="Rotar a la derecha"
+              title="Rotar 90° a la derecha"
             >
-              ⟳ Rotar +90°
+              ⟳ +90°
             </button>
             <button
               type="button"
-              onClick={() => setFlipH(prev => !prev)}
-              style={{ ...actionBtnStyle, background: flipH ? 'rgba(139,92,246,0.2)' : actionBtnStyle.background }}
-              title="Voltear horizontal"
+              onClick={() => setFlipH((prev) => !prev)}
+              style={{
+                ...actionBtnStyle,
+                background: flipH ? 'rgba(139,92,246,0.25)' : actionBtnStyle.background,
+                borderColor: flipH ? 'rgba(139,92,246,0.6)' : 'rgba(255,255,255,0.1)',
+              }}
+              title="Voltear horizontalmente"
             >
-              ⇄ Voltear
+              ⇄ Voltear H
             </button>
             <button
               type="button"
-              onClick={() => { setZoom(1); setRotation(0); setFlipH(false); setFlipV(false); setPan({ x: 0, y: 0 }); }}
-              style={actionBtnStyle}
-              title="Reiniciar"
+              onClick={() => setFlipV((prev) => !prev)}
+              style={{
+                ...actionBtnStyle,
+                background: flipV ? 'rgba(139,92,246,0.25)' : actionBtnStyle.background,
+                borderColor: flipV ? 'rgba(139,92,246,0.6)' : 'rgba(255,255,255,0.1)',
+              }}
+              title="Voltear verticalmente"
             >
-              ↺ Reiniciar
+              ⇅ Voltear V
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setZoom(1);
+                setRotation(0);
+                setFlipH(false);
+                setFlipV(false);
+                setPan({ x: 0, y: 0 });
+              }}
+              style={actionBtnStyle}
+              title="Centrar y reiniciar ajustes"
+            >
+              ↺ Centrar
             </button>
           </div>
 
           {/* FOOTER ACTIONS */}
-          <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.06)', flexWrap: 'wrap' }}>
+          <div
+            style={{
+              display: 'flex',
+              gap: '10px',
+              justifyContent: 'flex-end',
+              paddingTop: '12px',
+              borderTop: '1px solid rgba(255,255,255,0.08)',
+              flexWrap: 'wrap',
+            }}
+          >
             <button
               type="button"
               onClick={onClose}
               style={{
-                padding: '10px 18px',
+                padding: '10px 16px',
                 borderRadius: '10px',
-                border: '1px solid rgba(255,255,255,0.15)',
+                border: '1px solid rgba(255,255,255,0.14)',
                 background: 'transparent',
-                color: 'var(--text)',
+                color: '#cbd5e1',
                 cursor: 'pointer',
-                fontSize: '0.88rem',
+                fontSize: '0.84rem',
+                fontWeight: 600,
               }}
             >
               Cancelar
             </button>
 
-            {isGif && (
+            {isGif ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleGifSubmit(false)}
+                  disabled={processing}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    border: '1px solid rgba(255,255,255,0.16)',
+                    background: 'rgba(255,255,255,0.06)',
+                    color: '#e2e8f0',
+                    cursor: processing ? 'wait' : 'pointer',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  Original sin recorte
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportStatic}
+                  disabled={processing || loadError}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    border: '1px solid rgba(255,255,255,0.16)',
+                    background: 'rgba(255,255,255,0.06)',
+                    color: '#e2e8f0',
+                    cursor: processing ? 'wait' : 'pointer',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  Guardar fijo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleGifSubmit(true)}
+                  disabled={processing}
+                  style={{
+                    padding: '10px 18px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    background: 'linear-gradient(135deg, #ec4899, #8b5cf6)',
+                    color: '#fff',
+                    cursor: processing ? 'wait' : 'pointer',
+                    fontSize: '0.86rem',
+                    fontWeight: 800,
+                    boxShadow: '0 4px 16px rgba(236,72,153,0.35)',
+                  }}
+                >
+                  {processing ? 'Procesando...' : '✦ Aplicar ajuste (GIF)'}
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
-                onClick={handleKeepOriginalGif}
-                disabled={processing}
+                onClick={handleExportStatic}
+                disabled={processing || loadError}
+                className="btn"
                 style={{
-                  padding: '10px 18px',
+                  padding: '10px 22px',
                   borderRadius: '10px',
-                  border: 'none',
-                  background: 'linear-gradient(135deg, #ec4899, #8b5cf6)',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  fontSize: '0.88rem',
+                  fontSize: '0.86rem',
                   fontWeight: 700,
-                  boxShadow: '0 4px 14px rgba(236,72,153,0.35)',
+                  background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
+                  color: '#fff',
                 }}
               >
-                {processing ? 'Procesando...' : '✨ Conservar GIF Animado'}
+                {processing ? 'Guardando...' : 'Guardar y Aplicar'}
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={handleExport}
-              disabled={processing}
-              className="btn"
-              style={{
-                padding: '10px 22px',
-                borderRadius: '10px',
-                fontSize: '0.88rem',
-                fontWeight: 600,
-                background: isGif ? 'rgba(255,255,255,0.08)' : undefined,
-                color: isGif ? 'var(--text)' : undefined,
-                border: isGif ? '1px solid rgba(255,255,255,0.2)' : undefined,
-              }}
-            >
-              {processing ? 'Guardando...' : isGif ? 'Guardar (Fijo)' : 'Guardar y Aplicar'}
-            </button>
           </div>
         </div>
       </div>
@@ -466,13 +673,28 @@ export default function ImageCropperModal({
 }
 
 const actionBtnStyle: React.CSSProperties = {
-  padding: '6px 12px',
+  padding: '6px 11px',
   borderRadius: '8px',
   border: '1px solid rgba(255, 255, 255, 0.1)',
   background: 'rgba(255, 255, 255, 0.05)',
-  color: 'var(--text)',
+  color: '#f1f5f9',
   cursor: 'pointer',
-  fontSize: '0.78rem',
-  fontWeight: 500,
+  fontSize: '0.76rem',
+  fontWeight: 600,
   transition: 'all 0.15s',
+};
+
+const miniZoomBtnStyle: React.CSSProperties = {
+  width: '28px',
+  height: '28px',
+  borderRadius: '8px',
+  border: '1px solid rgba(255, 255, 255, 0.12)',
+  background: 'rgba(255, 255, 255, 0.06)',
+  color: '#fff',
+  cursor: 'pointer',
+  fontWeight: 800,
+  fontSize: '0.95rem',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
 };

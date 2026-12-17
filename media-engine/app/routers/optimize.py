@@ -1,4 +1,5 @@
 import io
+import json
 import logging
 import re
 import secrets
@@ -41,6 +42,7 @@ async def optimize(
     max_width: int = Form(1200),
     quality: int = Form(80),
     keep_animation: bool = Form(True),
+    crop: Optional[str] = Form(default=None),
     x_internal_token: str = Header(default=""),
 ):
     """
@@ -83,6 +85,26 @@ async def optimize(
         else:
             raise HTTPException(status_code=400, detail=f"Unsupported format: {image.content_type}")
 
+    # Parse optional crop payload safely
+    parsed_crop: Optional[dict] = None
+    if crop:
+        try:
+            raw_crop = json.loads(crop)
+            if isinstance(raw_crop, dict):
+                parsed_crop = {
+                    "x": max(0.0, min(1.0, float(raw_crop.get("x", 0.0)))),
+                    "y": max(0.0, min(1.0, float(raw_crop.get("y", 0.0)))),
+                    "width": max(0.01, min(1.0, float(raw_crop.get("width", 1.0)))),
+                    "height": max(0.01, min(1.0, float(raw_crop.get("height", 1.0)))),
+                    "rotation": int(raw_crop.get("rotation", 0) or 0) % 360,
+                    "flip_h": bool(raw_crop.get("flipH", raw_crop.get("flip_h", False))),
+                    "flip_v": bool(raw_crop.get("flipV", raw_crop.get("flip_v", False))),
+                    "output_width": int(raw_crop["outputWidth"]) if raw_crop.get("outputWidth") else None,
+                    "output_height": int(raw_crop["outputHeight"]) if raw_crop.get("outputHeight") else None,
+                }
+        except (ValueError, TypeError):
+            parsed_crop = None
+
     # Process the image
     try:
         result = process_image(
@@ -90,6 +112,7 @@ async def optimize(
             max_width=max_width,
             quality=quality,
             keep_animation=keep_animation,
+            crop=parsed_crop,
         )
     except Exception as e:
         logger.error(f"Image processing failed: {e}")

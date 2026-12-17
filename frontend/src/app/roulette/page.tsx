@@ -3,6 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { apiFetch, notifyStardustChanged } from '@/lib/api';
 import { useRouter } from 'next/navigation';
@@ -174,6 +175,20 @@ function RouletteContent() {
   const [ledPhase, setLedPhase] = useState(0);
   const [pointerFlick, setPointerFlick] = useState(false);
   const [chestModalData, setChestModalData] = useState<ChestData | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow || '';
+    };
+  }, [modalOpen]);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const animFrameRef = useRef<number | null>(null);
@@ -966,31 +981,44 @@ function RouletteContent() {
       </div>
 
       {/* Victory Modal */}
-      {modalOpen && spinResult && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(15, 23, 42, 0.85)',
-          backdropFilter: 'blur(8px)',
-          zIndex: 1000,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '20px',
-          animation: 'fadeIn 0.3s ease',
-        }}>
-          <div className="glass" style={{
-            position: 'relative',
-            width: '100%',
-            maxWidth: '420px',
-            padding: '32px 24px',
-            textAlign: 'center',
-            borderRadius: '24px',
-            border: '1px solid rgba(139, 92, 246, 0.4)',
-            boxShadow: '0 20px 50px rgba(0,0,0,0.8), 0 0 30px rgba(139,92,246,0.3)',
-            animation: 'scaleUp 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
-            overflow: 'hidden',
-          }}>
+      {mounted && modalOpen && spinResult && createPortal(
+        <div
+          onClick={() => setModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            width: '100vw',
+            height: '100dvh',
+            background: 'rgba(15, 23, 42, 0.85)',
+            backdropFilter: 'blur(8px)',
+            zIndex: 99999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
+            animation: 'fadeIn 0.3s ease',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass"
+            style={{
+              position: 'relative',
+              width: '100%',
+              maxWidth: '420px',
+              maxHeight: '90dvh',
+              overflowY: 'auto',
+              margin: 'auto',
+              padding: '32px 24px',
+              textAlign: 'center',
+              borderRadius: '24px',
+              border: '1px solid rgba(139, 92, 246, 0.4)',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.8), 0 0 30px rgba(139,92,246,0.3)',
+              animation: 'scaleUp 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+            }}
+          >
             {spinResult.prize.value > 0 && <ConfettiCanvas />}
 
             <div style={{ position: 'relative', zIndex: 2 }}>
@@ -1049,7 +1077,8 @@ function RouletteContent() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* 3D Animated Chest Opening Modal */}

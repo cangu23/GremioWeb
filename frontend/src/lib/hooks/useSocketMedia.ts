@@ -4,6 +4,18 @@ import { useEffect, useRef, useCallback } from 'react';
 import { getSocket, connectSocket } from '@/lib/socket-client';
 import { getAccessToken } from '@/lib/api';
 
+export interface CropMetadata {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  flipH: boolean;
+  flipV: boolean;
+  outputWidth: number;
+  outputHeight: number;
+}
+
 export interface MediaReadyPayload {
   id: string;
   url: string;
@@ -118,13 +130,16 @@ export function useSocketMedia() {
   const uploadAndWait = useCallback(async (
     file: File,
     endpoint: string,
-    options?: { signal?: AbortSignal }
+    options?: { signal?: AbortSignal; crop?: CropMetadata }
   ): Promise<string> => {
     const token = getAccessToken();
     const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || '/api';
 
     const formData = new FormData();
     formData.append('image', file);
+    if (options?.crop) {
+      formData.append('crop', JSON.stringify(options.crop));
+    }
 
     const res = await fetch(`${baseUrl}${endpoint}`, {
       method: 'POST',

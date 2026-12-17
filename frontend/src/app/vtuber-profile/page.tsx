@@ -8,9 +8,9 @@ import { apiFetch, getAccessToken } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import ClientOnly from '@/lib/ClientOnly';
 import { useToast } from '@/lib/ToastContext';
-import { useSocketMedia } from '@/lib/hooks/useSocketMedia';
+import { useSocketMedia, type CropMetadata } from '@/lib/hooks/useSocketMedia';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
-import { VTuberProfile, VTUBER_SURVEY_QUESTIONS, type SurveyAnswers, hasAnyRole, getEffectivePlan } from '@gremio-estelar/shared';
+import { VTuberProfile, VTUBER_SURVEY_QUESTIONS, type SurveyAnswers, hasAnyRole, getEffectivePlan, canUseAvatarGif, canUseBannerGif } from '@gremio-estelar/shared';
 import Link from 'next/link';
 import Image from 'next/image';
 
@@ -57,6 +57,19 @@ function VtuberProfileEditor() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (file.type === 'image/gif') {
+      if (type === 'avatar' && !canUseAvatarGif(user?.plan, user?.role)) {
+        showToast('Los avatares animados (GIF) son exclusivos del Plan Astro o superior.', 'error');
+        if (e.target) e.target.value = '';
+        return;
+      }
+      if (type === 'banner' && !canUseBannerGif(user?.plan, user?.role)) {
+        showToast('Los banners animados (GIF) son exclusivos de los Planes Nova Pro y Stellar Elite.', 'error');
+        if (e.target) e.target.value = '';
+        return;
+      }
+    }
+
     const tempUrl = URL.createObjectURL(file);
     setCropperSrc(tempUrl);
     setCropperType(type);
@@ -66,7 +79,7 @@ function VtuberProfileEditor() {
 
 
 
-  const handleCropComplete = async (croppedBlob: Blob) => {
+  const handleCropComplete = async (croppedBlob: Blob, cropMeta?: CropMetadata) => {
     setCropperOpen(false);
     const type = cropperType;
     const setUploading = type === 'avatar' ? setUploadingAvatar : setUploadingBanner;
@@ -78,7 +91,7 @@ function VtuberProfileEditor() {
       const ext = isGif ? 'gif' : 'webp';
       const mimeType = isGif ? 'image/gif' : 'image/webp';
       const croppedFile = new File([croppedBlob], `${type}_${Date.now()}.${ext}`, { type: mimeType });
-      const url = await uploadAndWait(croppedFile, `/uploads/${type}`);
+      const url = await uploadAndWait(croppedFile, `/uploads/${type}`, { crop: cropMeta });
       setUrl(url);
       showToast(`${type === 'avatar' ? 'Foto de perfil' : 'Banner'} ${isGif ? 'actualizado (GIF animado conservado)' : 'recortado y actualizado'}`, 'success');
     } catch (err: unknown) {

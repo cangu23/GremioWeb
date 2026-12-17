@@ -1,5 +1,5 @@
 import { prisma } from '../../database';
-import { isVerifiedEffective } from '@gremio-estelar/shared';
+import { isVerifiedEffective, canUseAvatarGif, canUseBannerGif, isAnimatedImageUrl } from '@gremio-estelar/shared';
 import AppError from '../../errors/AppError';
 import { checkSingleStreamer } from './stream-monitor.service';
 
@@ -210,6 +210,22 @@ export const updateMyStreamerProfile = async (userId: string, data: Record<strin
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new AppError('Usuario no encontrado', 404);
 
+  const existing = await prisma.streamerProfile.findUnique({ where: { userId } });
+
+  if (typeof data.avatarUrl === 'string' && data.avatarUrl) {
+    const isKeep = existing?.avatarUrl === data.avatarUrl || user.avatarUrl === data.avatarUrl;
+    if (!isKeep && isAnimatedImageUrl(data.avatarUrl) && !canUseAvatarGif(user.plan, user.role)) {
+      throw new AppError('Los avatares animados (GIF) son exclusivos de miembros Premium (Plan Astro o superior).', 403);
+    }
+  }
+
+  if (typeof data.bannerUrl === 'string' && data.bannerUrl) {
+    const isKeep = existing?.bannerUrl === data.bannerUrl || user.bannerUrl === data.bannerUrl;
+    if (!isKeep && isAnimatedImageUrl(data.bannerUrl) && !canUseBannerGif(user.plan, user.role)) {
+      throw new AppError('Los banners animados (GIF) son exclusivos de los Planes Nova Pro y Stellar Elite.', 403);
+    }
+  }
+
   const profileFields = [
     'displayName', 'avatarUrl', 'bannerUrl', 'description', 'lore',
     'twitchUrl', 'youtubeUrl', 'kickUrl', 'tiktokUrl', 'twitterUrl',
@@ -226,8 +242,6 @@ export const updateMyStreamerProfile = async (userId: string, data: Record<strin
   if (data.languages !== undefined) profileData.languages = JSON.stringify(data.languages);
   if (data.hashtags !== undefined) profileData.hashtags = JSON.stringify(data.hashtags);
   if (data.isLive === true) profileData.lastLiveAt = new Date();
-
-  const existing = await prisma.streamerProfile.findUnique({ where: { userId } });
 
   let profile;
   if (existing) {

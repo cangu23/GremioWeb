@@ -8,6 +8,18 @@ const MEDIA_ENGINE_URL = process.env.MEDIA_ENGINE_URL || 'http://localhost:8001'
 // MEDIA_ENGINE_TOKEN configured on the media-engine service.
 const MEDIA_ENGINE_TOKEN = process.env.MEDIA_ENGINE_TOKEN || '';
 
+export interface CropOptions {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  outputWidth?: number;
+  outputHeight?: number;
+}
+
 export interface OptimizeResult {
   status: 'ok' | 'error';
   url?: string;
@@ -18,6 +30,25 @@ export interface OptimizeResult {
   height?: number;
   animated?: boolean;
   error?: string;
+}
+
+/**
+ * Detecta si un buffer corresponde a un GIF o WebP animado (no depende del mimetype del cliente).
+ */
+export function isAnimatedBuffer(buffer: Buffer): boolean {
+  if (!buffer || buffer.length < 12) return false;
+  // GIF87a / GIF89a
+  if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x38) {
+    return true;
+  }
+  // RIFF....WEBP con chunk ANIM
+  if (
+    buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46 &&
+    buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50
+  ) {
+    return buffer.subarray(12, Math.min(buffer.length, 4096)).includes(Buffer.from('ANIM'));
+  }
+  return false;
 }
 
 export function normalizeMediaUrl(url?: string | null): string {
@@ -109,9 +140,10 @@ export async function optimizeImage(
     quality?: number;
     keepAnimation?: boolean;
     mimeType?: string;
+    crop?: CropOptions;
   }
 ): Promise<OptimizeResult> {
-  const { folder, maxWidth = 1200, quality = 80, keepAnimation = true, mimeType } = options;
+  const { folder, maxWidth = 1200, quality = 80, keepAnimation = true, mimeType, crop } = options;
 
   try {
     const { mime, ext } = detectImageMime(buffer, mimeType);
@@ -123,6 +155,9 @@ export async function optimizeImage(
     formData.append('max_width', String(maxWidth));
     formData.append('quality', String(quality));
     formData.append('keep_animation', String(keepAnimation));
+    if (crop) {
+      formData.append('crop', JSON.stringify(crop));
+    }
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30000);
@@ -159,7 +194,7 @@ export async function optimizeImage(
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.warn(`⚠️ [MediaEngine] Engine unreachable, falling back to Sharp: ${message}`);
-    return fallbackToSharp(buffer, { folder, maxWidth, quality });
+    return fallbackToSharp(buffer, { folder, maxWidth, quality, crop });
   }
 }
 
@@ -168,10 +203,10 @@ export async function optimizeImage(
  */
 async function fallbackToSharp(
   buffer: Buffer,
-  options: { folder: string; maxWidth: number; quality: number }
+  options: { folder: string; maxWidth: number; quality: number; crop?: CropOptions }
 ): Promise<OptimizeResult> {
-  const { folder, maxWidth, quality } = options;
-  const isGif = buffer.length > 3 && buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46; // GIF8
+  const { folder, maxWidth, quality, crop } = options;
+  const isGif = isAnimatedBuffer(buffer);
 
   const maxDimension = folder.includes('logo') ? 512
     : folder.includes('banner') ? 1920
@@ -182,15 +217,29 @@ async function fallbackToSharp(
 
   if (isGif) {
     try {
-      compressed = await sharp(buffer, { animated: true })
-        .resize({
+      let pipeline = sharp(buffer, { animated: true });
+      if (crop?.flipH) pipeline = pipeline.flop();
+      if (crop?.flipV) pipeline = pipeline.flip();
+      if (crop?.rotation) pipeline = pipeline.rotate(crop.rotation);
+
+      if (crop?.outputWidth && crop?.outputHeight) {
+        const cap = Math.min(maxDimension, 1920);
+        const ratio = Math.min(1, cap / Math.max(crop.outputWidth, crop.outputHeight));
+        pipeline = pipeline.resize({
+          width: Math.max(1, Math.round(crop.outputWidth * ratio)),
+          height: Math.max(1, Math.round(crop.outputHeight * ratio)),
+          fit: 'cover',
+        });
+      } else {
+        pipeline = pipeline.resize({
           width: maxDimension,
           height: maxDimension,
           fit: 'inside',
           withoutEnlargement: true,
-        })
-        .gif()
-        .toBuffer();
+        });
+      }
+
+      compressed = await pipeline.gif().toBuffer();
       format = 'gif';
     } catch {
       compressed = await sharp(buffer)
@@ -203,6 +252,53 @@ async function fallbackToSharp(
         .webp({ quality })
         .toBuffer();
     }
+  } else if (crop) {
+    const orientedBuf = await sharp(buffer).rotate().toBuffer(); // auto-orient EXIF first
+    let basePipeline = sharp(orientedBuf);
+    if (crop.flipH) basePipeline = basePipeline.flop();
+    if (crop.flipV) basePipeline = basePipeline.flip();
+    if (crop.rotation) basePipeline = basePipeline.rotate(crop.rotation);
+
+    const transformedBuf = await basePipeline.toBuffer();
+    const meta = await sharp(transformedBuf).metadata();
+    const imgW = meta.width || maxDimension;
+    const imgH = meta.height || maxDimension;
+
+    const nx = Math.max(0, Math.min(1, crop.x));
+    const ny = Math.max(0, Math.min(1, crop.y));
+    const nw = Math.max(0.01, Math.min(1 - nx, crop.width));
+    const nh = Math.max(0.01, Math.min(1 - ny, crop.height));
+
+    const left = Math.max(0, Math.min(imgW - 1, Math.round(nx * imgW)));
+    const top = Math.max(0, Math.min(imgH - 1, Math.round(ny * imgH)));
+    const extractW = Math.max(1, Math.min(imgW - left, Math.round(nw * imgW)));
+    const extractH = Math.max(1, Math.min(imgH - top, Math.round(nh * imgH)));
+
+    let croppedPipeline = sharp(transformedBuf).extract({
+      left,
+      top,
+      width: extractW,
+      height: extractH,
+    });
+
+    if (crop.outputWidth && crop.outputHeight) {
+      const cap = Math.min(maxDimension, 1920);
+      const ratio = Math.min(1, cap / Math.max(crop.outputWidth, crop.outputHeight));
+      croppedPipeline = croppedPipeline.resize({
+        width: Math.max(1, Math.round(crop.outputWidth * ratio)),
+        height: Math.max(1, Math.round(crop.outputHeight * ratio)),
+        fit: 'cover',
+      });
+    } else {
+      croppedPipeline = croppedPipeline.resize({
+        width: maxDimension,
+        height: maxDimension,
+        fit: 'inside',
+        withoutEnlargement: true,
+      });
+    }
+
+    compressed = await croppedPipeline.webp({ quality }).toBuffer();
   } else {
     compressed = await sharp(buffer)
       .resize({

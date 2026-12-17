@@ -102,7 +102,8 @@ router.post('/google', loginLimiter, GoogleController.googleLogin);
 // Discord OAuth
 router.get('/discord', oauthLimiter, DiscordController.redirectToDiscord);
 router.get('/discord/callback', oauthLimiter, DiscordController.handleDiscordCallback);
-router.get('/discord/connect', oauthLimiter, authenticate, DiscordController.redirectToDiscordConnect);
+router.post('/discord/connect/init', oauthLimiter, authenticate, DiscordController.initDiscordConnect);
+router.get('/discord/connect', oauthLimiter, DiscordController.redirectToDiscordConnect);
 router.get('/discord/connect/callback', oauthLimiter, DiscordController.handleDiscordConnectCallback);
 
 // Token exclusivo para aplicación de escritorio Estelar Forge (requiere cuenta del gremio activa y rol de creador)

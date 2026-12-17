@@ -26,7 +26,7 @@ import { getNoteBubbleStyle } from '@/components/ui/UserAvatar';
 import PetWidget from '@/components/ui/PetWidget';
 import ProfileMusicPlayer from '@/components/ui/ProfileMusicPlayer';
 import RoleBadge from '@/components/ui/RoleBadge';
-import { parseUserRoles, getPrimaryRole, planMeetsOrExceeds, getEffectivePlan, isNewUser } from '@gremio-estelar/shared';
+import { parseUserRoles, getPrimaryRole, planMeetsOrExceeds, getEffectivePlan, isNewUser, canUseBannerImage, canUseProfileParticles } from '@gremio-estelar/shared';
 
 // ===== PROFILE MUSIC — TEMPORARILY DISABLED (flip to true to re-enable) =====
 const PROFILE_MUSIC_ENABLED = false;
@@ -337,12 +337,13 @@ function ProfileContent() {
   const activeFrameUrl = equippedFrame?.item?.imageUrl || frameData?.frameUrl || frameData?.imageUrl || frameData?.url;
   const activeEquippedFrame = frameData?.gradient || frameData?.style || frameData?.borderColor || frameData?.color || (typeof equippedFrame?.item?.data === 'string' ? equippedFrame.item.data : null);
 
-  const rawBannerUrl = bannerData?.bannerUrl || vtuber?.bannerUrl;
+  const userCanBanner = canUseBannerImage((profile as any)?.plan, profile.role);
+  const rawBannerUrl = bannerData?.bannerUrl || (userCanBanner ? (profile as any).bannerUrl : null) || vtuber?.bannerUrl;
   const bannerUrl = rawBannerUrl ? rawBannerUrl.replace(/"/g, '\\"') : null;
   const themeColor = colorData?.color || vtuber?.themeColor || profile.bannerColor || 'var(--primary)';
 
   // Partículas cósmicas flotantes: beneficio del Plan Stellar Elite.
-  const isStellarProfile = getEffectivePlan((profile as any)?.plan, profile.role) === 'STELLAR';
+  const isStellarProfile = canUseProfileParticles((profile as any)?.plan, profile.role) && (profile as any)?.profileParticles !== 'OFF';
   const cosmicParticles = Array.from({ length: 14 }, (_, i) => ({
     left: `${(i * 7.3 + 4) % 100}%`,
     top: `${(i * 13.7 + 8) % 90}%`,
@@ -372,17 +373,22 @@ function ProfileContent() {
       {/* ===== BANNER WRAPPER ===== */}
       <div style={{ position: 'relative' }}>
         {/* ===== BANNER SECTION ===== */}
-        <div style={{
-          position: 'relative',
-          width: '100%',
-          height: 'clamp(200px, 30vw, 360px)',
-          background: bannerUrl
-            ? `url("${bannerUrl}") center/cover`
-            : profile.bannerColor
-              ? profile.bannerColor
-              : 'linear-gradient(135deg, #1a1040, #302b63, #1a1040)',
-          overflow: 'hidden',
-        }}>
+        <div
+          onClick={() => { if (rawBannerUrl) setGalleryImage(rawBannerUrl); }}
+          title={rawBannerUrl ? 'Ver banner completo' : undefined}
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: 'clamp(200px, 30vw, 360px)',
+            background: bannerUrl
+              ? `url("${bannerUrl}") center/cover`
+              : profile.bannerColor
+                ? profile.bannerColor
+                : 'linear-gradient(135deg, #1a1040, #302b63, #1a1040)',
+            overflow: 'hidden',
+            cursor: rawBannerUrl ? 'pointer' : 'default',
+          }}
+        >
           {/* Cosmic particles (STELLAR) */}
           {isStellarProfile && (
             <>
@@ -561,23 +567,41 @@ function ProfileContent() {
               }} />
             ) : null}
 
-            <div style={{
-              position: 'relative',
-              zIndex: 1,
-              width: '100%', height: '100%',
-              borderRadius: '50%',
-              background: avatarUrl
-                ? 'transparent'
-                : 'linear-gradient(135deg, var(--primary), var(--secondary))',
-              border: '4px solid var(--background)',
-              boxShadow: '0 8px 40px rgba(0,0,0,0.4), 0 0 40px rgba(138,43,226,0.15)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 'clamp(2rem, 4vw, 3.5rem)', color: 'white', fontWeight: 'bold',
-              overflow: 'hidden',
-              transition: 'transform 0.3s ease, box-shadow 0.3s ease',
-            }}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.05)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
+            <div
+              role={avatarUrl ? 'button' : undefined}
+              tabIndex={avatarUrl ? 0 : undefined}
+              title={avatarUrl ? 'Ver foto de perfil' : undefined}
+              onClick={() => { if (avatarUrl) setGalleryImage(avatarUrl); }}
+              onKeyDown={(e) => {
+                if (avatarUrl && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  setGalleryImage(avatarUrl);
+                }
+              }}
+              style={{
+                position: 'relative',
+                zIndex: 1,
+                width: '100%', height: '100%',
+                borderRadius: '50%',
+                background: avatarUrl
+                  ? 'transparent'
+                  : 'linear-gradient(135deg, var(--primary), var(--secondary))',
+                border: '4px solid var(--background)',
+                boxShadow: '0 8px 40px rgba(0,0,0,0.4), 0 0 40px rgba(138,43,226,0.15)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: 'clamp(2rem, 4vw, 3.5rem)', color: 'white', fontWeight: 'bold',
+                overflow: 'hidden',
+                cursor: avatarUrl ? 'pointer' : 'default',
+                transition: 'transform 0.3s ease, box-shadow 0.3s ease',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.transform = 'scale(1.05)';
+                if (avatarUrl) e.currentTarget.style.boxShadow = '0 12px 48px rgba(138,43,226,0.4), 0 0 0 2px rgba(139,92,246,0.6)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.transform = 'scale(1)';
+                e.currentTarget.style.boxShadow = '0 8px 40px rgba(0,0,0,0.4), 0 0 40px rgba(138,43,226,0.15)';
+              }}
             >
               {avatarUrl ? (
                 <Image

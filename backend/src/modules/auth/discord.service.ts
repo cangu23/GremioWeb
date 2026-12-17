@@ -20,7 +20,6 @@ export const exchangeCode = async (code: string, redirectUri: string) => {
     grant_type: 'authorization_code',
     code,
     redirect_uri: redirectUri,
-    scope: 'identify email',
   });
 
   const res = await fetch(`${DISCORD_API}/oauth2/token`, {

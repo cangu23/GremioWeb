@@ -244,3 +244,43 @@ class TestOptimize:
         img = Image.open(io.BytesIO(result["buffer"]))
         assert img.width == result["width"]
         assert img.height == result["height"]
+
+    def test_crop_static_image_with_rotation_and_output_size(self, large_image_bytes):
+        """Static image crop applies rotation, flip, and outputs target dimensions."""
+        crop = {
+            "x": 0.1,
+            "y": 0.1,
+            "width": 0.5,
+            "height": 0.5,
+            "rotation": 90,
+            "flip_h": True,
+            "flip_v": False,
+            "output_width": 300,
+            "output_height": 300,
+        }
+        result = optimize(large_image_bytes, max_width=512, crop=crop)
+        assert result["animated"] is False
+        assert result["width"] == 300
+        assert result["height"] == 300
+
+    def test_crop_animated_gif_preserves_animation_and_dimensions(self, animated_gif_bytes):
+        """Animated GIF crop transforms every frame while preserving animation."""
+        crop = {
+            "x": 0.1,
+            "y": 0.2,
+            "width": 0.8,
+            "height": 0.4,
+            "rotation": 90,
+            "flip_h": True,
+            "flip_v": False,
+            "output_width": 300,
+            "output_height": 100,
+        }
+        result = optimize(animated_gif_bytes, max_width=800, crop=crop)
+        assert result["animated"] is True
+        assert result["width"] == 300
+        assert result["height"] == 100
+        img = Image.open(io.BytesIO(result["buffer"]))
+        assert getattr(img, "is_animated", False)
+        assert img.n_frames >= 2
+        assert img.size == (300, 100)

@@ -1,7 +1,26 @@
 import AppError from '../../errors/AppError';
 import * as UserRepository from './user.repository';
 import prisma from '../../database/prisma';
-import { UpdateUserPayload, PublicUser, UserProfile, canUseProfileMusic, isSpotifyUrl, attachVerified, isVerifiedEffective, isStaffRole, parseUserRoles, canUseBannerImage } from '@gremio-estelar/shared';
+import {
+  UpdateUserPayload,
+  PublicUser,
+  UserProfile,
+  canUseProfileMusic,
+  isSpotifyUrl,
+  attachVerified,
+  isVerifiedEffective,
+  isStaffRole,
+  parseUserRoles,
+  canUseBannerImage,
+  canUseAvatarGif,
+  canUseBannerGif,
+  canUseProfileParticles,
+  canChangeDisplayName,
+  canUseProfileBg,
+  getRequiredPlanForProfileBg,
+  isAnimatedImageUrl,
+  PROFILE_BG_DEFAULT,
+} from '@gremio-estelar/shared';
 import * as DailyRewardsService from '../daily-rewards/daily-rewards.service';
 import { sanitizeString } from '../../middleware/sanitize';
 import { trackMissionProgress } from '../ecosystem/missions.service';
@@ -65,6 +84,19 @@ export const updateMe = async (userId: string, payload: UpdateUserPayload): Prom
   if (payload.displayName) payload.displayName = sanitizeString(payload.displayName);
   if ((payload as any).note) (payload as any).note = sanitizeString((payload as any).note);
 
+  const me = await UserRepository.findById(userId);
+  if (!me) {
+    throw new AppError('Usuario no encontrado', 404);
+  }
+  const effective = getEffectivePlan(me.plan, me.role);
+
+  // Avatar animado (GIF) — exclusivo ASTRO+
+  if (payload.avatarUrl !== undefined && payload.avatarUrl) {
+    const isKeepAvatar = me.avatarUrl === payload.avatarUrl;
+    if (!isKeepAvatar && isAnimatedImageUrl(payload.avatarUrl) && !canUseAvatarGif(me.plan, me.role)) {
+      throw new AppError('Los avatares animados (GIF) son exclusivos de miembros Premium (Plan Astro o superior).', 403);
+    }
+  }
 
   // Profile music: Spotify-only + premium enforcement (server-side).
   // Unchanged values (whether legacy MP3/stream OR Spotify saved while the user
@@ -72,75 +104,94 @@ export const updateMe = async (userId: string, payload: UpdateUserPayload): Prom
   // the rest of their profile. Only NEW values are validated against format
   // (Spotify-only) and eligibility (NOVA/STELLAR).
   if (payload.profileMusic !== undefined && payload.profileMusic) {
-    const me = await UserRepository.findById(userId);
     const value = payload.profileMusic;
     const isSpotify = isSpotifyUrl(value);
-    const isKeep = !!me && me.profileMusic === value;
+    const isKeep = me.profileMusic === value;
     if (!isSpotify && !isKeep) {
       throw new AppError('Solo se permiten enlaces de Spotify (canción, álbum o playlist).', 400);
     }
-    if (!isKeep && (!me || !canUseProfileMusic(me.plan, me.role))) {
+    if (!isKeep && !canUseProfileMusic(me.plan, me.role)) {
       throw new AppError('La música en el perfil es exclusiva de los Planes Premium NOVA y STELLAR.', 403);
     }
   }
 
+  // Banner de imagen y Banner GIF (ASTRO+/creadores para imagen, NOVA+ para GIF)
   if (payload.bannerUrl !== undefined && payload.bannerUrl) {
-    const me = await UserRepository.findById(userId);
-    const isKeep = !!me && me.bannerUrl === payload.bannerUrl;
-    if (!isKeep && !canUseBannerImage(me?.plan, me?.role)) {
-      throw new AppError('Las imágenes de banner son exclusivas de miembros con Plan Astro o superior y Creadores. Como usuario Explorer (Gratis) puedes elegir un color sólido para tu banner.', 403);
-    }
-  }
-
-  const DEFAULT_PROFILE_BG = 'linear-gradient(180deg, #16132b 0%, #0d0b1a 100%)';
-  if (payload.profileBg !== undefined && payload.profileBg) {
-    const me = await UserRepository.findById(userId);
-    const effective = getEffectivePlan(me?.plan, me?.role);
-    const isDefault = payload.profileBg === DEFAULT_PROFILE_BG;
-    const isKeep = !!me && me.profileBg === payload.profileBg;
-    if (!planMeetsOrExceeds(effective, 'NOVA')) {
-      if (isDefault || isKeep) {
-        delete (payload as Record<string, unknown>).profileBg;
-      } else {
-        throw new AppError('Los fondos de tarjeta son exclusivos de Nova Pro y Stellar Elite.', 403);
+    const currentCreatorBanner = me.vtuberProfile?.bannerUrl || (me as any).streamerProfile?.bannerUrl || null;
+    const isKeep = me.bannerUrl === payload.bannerUrl || currentCreatorBanner === payload.bannerUrl;
+    if (!isKeep) {
+      if (!canUseBannerImage(me.plan, me.role)) {
+        throw new AppError('Las imágenes de banner son exclusivas de miembros con Plan Astro o superior y Creadores. Como usuario Explorer (Gratis) puedes elegir un color sólido para tu banner.', 403);
+      }
+      if (isAnimatedImageUrl(payload.bannerUrl) && !canUseBannerGif(me.plan, me.role)) {
+        throw new AppError('Los banners animados (GIF) son exclusivos de los Planes Nova Pro y Stellar Elite.', 403);
       }
     }
   }
 
+  // Fondo de tarjeta VIP (presets validados por tier: NOVA vs STELLAR)
+  if (payload.profileBg !== undefined) {
+    const bgVal = payload.profileBg?.trim() || null;
+    const isDefault = !bgVal || bgVal === PROFILE_BG_DEFAULT;
+    const isKeep = me.profileBg === bgVal;
+    if (!isDefault && !isKeep) {
+      const requiredTier = getRequiredPlanForProfileBg(bgVal);
+      if (!requiredTier) {
+        throw new AppError('El fondo de tarjeta seleccionado no es válido.', 400);
+      }
+      if (!canUseProfileBg(me.plan, me.role, bgVal)) {
+        const msg = requiredTier === 'STELLAR'
+          ? 'Este fondo de tarjeta es exclusivo de Stellar Elite.'
+          : 'Los fondos de tarjeta son exclusivos de Nova Pro y Stellar Elite.';
+        throw new AppError(msg, 403);
+      }
+    } else if (!planMeetsOrExceeds(effective, 'NOVA') && isDefault && bgVal === PROFILE_BG_DEFAULT) {
+      delete (payload as Record<string, unknown>).profileBg;
+    }
+  }
+
+  // Partículas cósmicas — exclusivo STELLAR
   if (payload.profileParticles !== undefined && payload.profileParticles && payload.profileParticles !== 'OFF') {
-    const me = await UserRepository.findById(userId);
-    const effective = getEffectivePlan(me?.plan, me?.role);
-    const isKeep = !!me && me.profileParticles === payload.profileParticles;
-    if (!planMeetsOrExceeds(effective, 'STELLAR')) {
-      if (isKeep) {
-        delete (payload as Record<string, unknown>).profileParticles;
-      } else {
-        throw new AppError('Las partículas cósmicas son exclusivas de Stellar Elite.', 403);
-      }
+    const isKeep = me.profileParticles === payload.profileParticles;
+    if (!isKeep && !canUseProfileParticles(me.plan, me.role)) {
+      throw new AppError('Las partículas cósmicas son exclusivas de Stellar Elite.', 403);
     }
+  }
+
+  // Tema de perfil — exclusivo ASTRO+
+  if (payload.profileTheme !== undefined && payload.profileTheme) {
+    const isKeep = me.profileTheme === payload.profileTheme;
+    if (!isKeep && !planMeetsOrExceeds(effective, 'ASTRO')) {
+      throw new AppError('Los temas de perfil son exclusivos de miembros Premium (Plan Astro o superior).', 403);
+    }
+  }
+
+  // Marco de plan — si es FREE efectivo, no equipar 'PLAN'
+  if (payload.profileFrame === 'PLAN' && effective === 'FREE') {
+    delete (payload as Record<string, unknown>).profileFrame;
   }
 
   if (payload.displayedRole) {
-    const me = await UserRepository.findById(userId);
-    const userRoles = parseUserRoles(me?.role);
+    const userRoles = parseUserRoles(me.role);
+    const allowedRoles = new Set(userRoles);
+    if (me.vtuberProfile?.isApproved) allowedRoles.add('VTUBER');
+    if ((me as any).streamerProfile?.isApproved) allowedRoles.add('STREAMER');
     const requested = payload.displayedRole.toUpperCase();
-    if (!userRoles.includes(requested)) {
+    if (!allowedRoles.has(requested)) {
       delete (payload as Record<string, unknown>).displayedRole;
     }
   }
 
-  const me = await UserRepository.findById(userId);
-  const effective = getEffectivePlan(me?.plan, me?.role);
-  const isPremiumOrStaff = planMeetsOrExceeds(effective, 'ASTRO') || isStaffRole(me?.role);
+  const isPremiumOrStaff = canChangeDisplayName(me.plan, me.role);
 
   // ── Restricción de cambio de nombre para miembros gratuitos ──
   // Si el usuario es FREE y ya tiene su nombre establecido (ya completó su inscripción inicial),
   // no se le permite cambiar su displayName ni su username. Solo miembros Premium (ASTRO+) o Staff pueden hacerlo.
   if (!isPremiumOrStaff) {
-    if (payload.username && me?.username && payload.username.trim().toLowerCase() !== me.username.trim().toLowerCase()) {
+    if (payload.username && me.username && payload.username.trim().toLowerCase() !== me.username.trim().toLowerCase()) {
       throw new AppError('El cambio de nombre de usuario es un beneficio exclusivo de miembros Premium (Plan Astro o superior).', 403);
     }
-    if (payload.displayName && me?.displayName && payload.displayName.trim().toLowerCase() !== me.displayName.trim().toLowerCase()) {
+    if (payload.displayName && me.displayName && payload.displayName.trim().toLowerCase() !== me.displayName.trim().toLowerCase()) {
       throw new AppError('El cambio de nombre en el Gremio es exclusivo de miembros Premium (Plan Astro o superior).', 403);
     }
   }

@@ -2,13 +2,16 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import dynamic from 'next/dynamic';
 import { apiFetch } from '@/lib/api';
 import Link from 'next/link';
 import { useAuth } from '@/lib/AuthContext';
 import UserAvatar, { getNoteBubbleStyle } from './UserAvatar';
 import PetWidget from './PetWidget';
 import RoleBadge from './RoleBadge';
-import { getPrimaryRole, hasAnyRole, parseUserRoles, isNewUser } from '@gremio-estelar/shared';
+import { getPrimaryRole, hasAnyRole, parseUserRoles, isNewUser, canUseBannerImage, canUseProfileBg, canUseProfileParticles } from '@gremio-estelar/shared';
+
+const MediaLightbox = dynamic(() => import('@/components/posts/MediaLightbox'), { ssr: false });
 
 // ── Types ──
 interface ProfileCardData {
@@ -138,7 +141,9 @@ export default function ProfileCardWidget({ userId, onClose }: ProfileCardWidget
         style={{
           width: '92%', maxWidth: '380px',
           borderRadius: '20px',
-          background: (profile as any)?.profileBg || '#1a1a2e',
+          background: profile && canUseProfileBg((profile as any)?.plan, profile.role, (profile as any)?.profileBg)
+            ? ((profile as any).profileBg || '#1a1a2e')
+            : '#1a1a2e',
           border: `1px solid ${(profile as any)?.bannerColor ? (profile as any)?.bannerColor + '40' : 'rgba(255,255,255,0.08)'}`,
           boxShadow: `0 32px 80px rgba(0,0,0,0.6), 0 0 50px ${(profile as any)?.bannerColor ? (profile as any)?.bannerColor + '30' : 'rgba(139,92,246,0.1)'}`,
           animation: 'pcfZoomIn 0.25s ease-out',
@@ -224,6 +229,7 @@ function CardContent({
   onClose: () => void;
 }) {
   const { user: currentUser } = useAuth();
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const isOwnProfile = currentUser?.id === profile.id;
   const isVtubers = hasAnyRole(profile.role, ['VTUBER']) || (profile.vtuberProfile?.isApproved ?? false);
   const isStreamer = hasAnyRole(profile.role, ['STREAMER']) || ((profile as any).streamerProfile?.isApproved ?? false);
@@ -277,10 +283,12 @@ function CardContent({
   const activeFrameUrl = equippedFrame?.item?.imageUrl || frameData?.frameUrl || frameData?.imageUrl || frameData?.url;
   const activeEquippedFrame = frameData?.gradient || frameData?.borderColor || frameData?.color || frameData?.style || (typeof equippedFrame?.item?.data === 'string' ? equippedFrame.item.data : null);
 
-  const rawBannerUrl = bannerData?.bannerUrl || creator?.bannerUrl;
+  const userCanBanner = canUseBannerImage((profile as any)?.plan, profile.role);
+  const rawBannerUrl = bannerData?.bannerUrl || (userCanBanner ? (profile as any).bannerUrl : null) || creator?.bannerUrl;
   const bannerUrl = rawBannerUrl ? rawBannerUrl.replace(/"/g, '\\"') : null;
   const themeColor = colorData?.color || colorData?.gradient || creator?.themeColor || (profile as any).bannerColor || 'var(--primary)';
   const hasCustomBanner = !!bannerUrl || !!(profile as any).bannerColor;
+  const showCosmicParticles = canUseProfileParticles((profile as any)?.plan, profile.role) && (profile as any)?.profileParticles === 'COSMIC';
   const isVerified = creator?.isVerified || creator?.isApproved || (profile as any).isVerified;
   const isFeatured = creator?.isFeatured;
   const isLive = creator?.isLive;
@@ -317,16 +325,48 @@ function CardContent({
       {/* ── Banner wrapper ── */}
       <div style={{ position: 'relative' }}>
         {/* ── Banner section ── */}
-        <div style={{
-          position: 'relative',
-          height: hasCustomBanner ? '140px' : '100px',
-          background: bannerUrl
-            ? `url("${bannerUrl}") center/cover`
-            : (profile as any).bannerColor
-              ? (profile as any).bannerColor
-              : `linear-gradient(135deg, ${themeColor}, rgba(0,0,0,0.4) 70%)`,
-          overflow: 'hidden',
-        }}>
+        <div
+          onClick={() => { if (rawBannerUrl) setLightboxSrc(rawBannerUrl); }}
+          title={rawBannerUrl ? 'Ver banner completo' : undefined}
+          style={{
+            position: 'relative',
+            height: hasCustomBanner ? '140px' : '100px',
+            background: bannerUrl
+              ? `url("${bannerUrl}") center/cover`
+              : (profile as any).bannerColor
+                ? (profile as any).bannerColor
+                : `linear-gradient(135deg, ${themeColor}, rgba(0,0,0,0.4) 70%)`,
+            overflow: 'hidden',
+            cursor: rawBannerUrl ? 'pointer' : 'default',
+          }}
+        >
+          {/* Cosmic particles (STELLAR) */}
+          {showCosmicParticles && (
+            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}>
+              {[
+                { left: '12%', top: '24%', size: 4, delay: '0s', color: '#ffd700' },
+                { left: '28%', top: '60%', size: 3, delay: '0.7s', color: '#c084fc' },
+                { left: '52%', top: '20%', size: 4, delay: '1.2s', color: '#38bdf8' },
+                { left: '72%', top: '54%', size: 3, delay: '0.4s', color: '#ffd700' },
+                { left: '86%', top: '28%', size: 4, delay: '1.5s', color: '#c084fc' },
+              ].map((pt, idx) => (
+                <span
+                  key={idx}
+                  style={{
+                    position: 'absolute',
+                    left: pt.left,
+                    top: pt.top,
+                    width: `${pt.size}px`,
+                    height: `${pt.size}px`,
+                    borderRadius: '50%',
+                    background: pt.color,
+                    boxShadow: `0 0 ${pt.size * 3}px ${pt.color}`,
+                    animation: `pcfPulse 2.4s ease-in-out ${pt.delay} infinite`,
+                  }}
+                />
+              ))}
+            </div>
+          )}
           {/* Decorative gradient overlay */}
           <div style={{
             position: 'absolute', inset: 0,
@@ -412,17 +452,41 @@ function CardContent({
             );
           })()}
 
-          <UserAvatar
-            src={avatarUrl}
-            alt={displayName}
-            user={profile}
-            purchases={profile.purchases}
-            frameUrl={activeFrameUrl}
-            equippedFrame={activeEquippedFrame}
-            size={80}
-            isVerified={isVerified}
-            isLive={isLive}
-          />
+          <div
+            role={avatarUrl ? 'button' : undefined}
+            tabIndex={avatarUrl ? 0 : undefined}
+            title={avatarUrl ? 'Ver foto de perfil' : undefined}
+            onClick={(e) => {
+              if (!avatarUrl) return;
+              e.stopPropagation();
+              setLightboxSrc(avatarUrl);
+            }}
+            onKeyDown={(e) => {
+              if (avatarUrl && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                setLightboxSrc(avatarUrl);
+              }
+            }}
+            style={{
+              cursor: avatarUrl ? 'pointer' : 'default',
+              borderRadius: '50%',
+              transition: 'transform 0.2s ease',
+            }}
+            onMouseEnter={(e) => { if (avatarUrl) e.currentTarget.style.transform = 'scale(1.06)'; }}
+            onMouseLeave={(e) => { if (avatarUrl) e.currentTarget.style.transform = 'scale(1)'; }}
+          >
+            <UserAvatar
+              src={avatarUrl}
+              alt={displayName}
+              user={profile}
+              purchases={profile.purchases}
+              frameUrl={activeFrameUrl}
+              equippedFrame={activeEquippedFrame}
+              size={80}
+              isVerified={isVerified}
+              isLive={isLive}
+            />
+          </div>
         </div>
       </div>
 
@@ -749,6 +813,13 @@ function CardContent({
           </div>
         )}
       </div>
+      {lightboxSrc && (
+        <MediaLightbox
+          src={lightboxSrc}
+          alt={displayName}
+          onClose={() => setLightboxSrc(null)}
+        />
+      )}
     </>
   );
 }
