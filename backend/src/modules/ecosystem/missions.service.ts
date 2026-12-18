@@ -46,8 +46,8 @@ export const DEFAULT_MISSIONS = [
     type: 'DAILY',
     goal: 1,
     action: 'PET_FEED',
-    xpReward: 25,
-    stardustReward: 10,
+    xpReward: 30,
+    stardustReward: 25,
   },
   {
     title: '✧ Escaparate Estelar',
@@ -78,9 +78,7 @@ export const DEFAULT_MISSIONS = [
   },
 ];
 
-// El seed se ejecuta UNA vez por proceso (con reintento si falla). Antes se
-// corría en CADA GET de misiones, provocando escrituras en BD por petición
-// (updateMany + 9 × findFirst/create).
+// El seed se ejecuta UNA vez por proceso (con reintento si falla).
 let hasSeededMissions = false;
 let missionListCache: { data: any; timestamp: number } | null = null;
 const MISSION_LIST_CACHE_TTL_MS = 60 * 1000;
@@ -91,8 +89,6 @@ export const invalidateMissionListCache = () => {
 
 export const seedDefaultMissions = async () => {
   if (hasSeededMissions) return;
-  // Flag optimista ANTES de las escrituras: evita que dos peticiones
-  // concurrentes seeden a la vez (carrera findFirst/create).
   hasSeededMissions = true;
   try {
     // Deactivate old intrusive or forced missions
@@ -125,41 +121,40 @@ export const seedDefaultMissions = async () => {
     hasSeededMissions = true;
     missionListCache = null;
   } catch (err) {
-    // Si falla (p. ej. la BD aún no está lista), reintentar en la próxima
-    // petición en vez de quedarse sin seed para siempre.
     console.error('Error seeding default missions:', err);
     hasSeededMissions = false;
   }
 };
 
-const getDailyRotatedMissions = (missions: any[], userId: string): any[] => {
-  const loginMission = missions.find(m => m.action === 'DAILY_LOGIN');
-  const pool = missions.filter(m => m.action !== 'DAILY_LOGIN');
+/** Hash FNV-1a 32-bit determinista para rotación uniforme de misiones */
+const hashString = (input: string): number => {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+};
+
+export const getDailyRotatedMissions = (
+  missions: any[],
+  userId: string,
+  dateStr = new Date().toISOString().slice(0, 10)
+): any[] => {
+  const loginMission = missions.find((m) => m.action === 'DAILY_LOGIN');
+  const pool = missions.filter((m) => m.action !== 'DAILY_LOGIN');
 
   if (pool.length === 0) return missions;
 
-  // Today's date string YYYY-MM-DD
-  const dateStr = new Date().toISOString().slice(0, 10);
-  const seedString = `${userId}-${dateStr}`;
-
-  // Simple deterministic hash
-  let hash = 0;
-  for (let i = 0; i < seedString.length; i++) {
-    hash = (hash << 5) - hash + seedString.charCodeAt(i);
-    hash |= 0;
-  }
-  const positiveSeed = Math.abs(hash);
-
-  // Sort pool deterministically based on seed + mission action
+  // Cada misión obtiene su propio hash único por usuario y día (evita el sesgo
+  // anterior que solo miraba la primera letra de `action`).
   const sortedPool = [...pool].sort((a, b) => {
-    const valA = (positiveSeed + a.action.charCodeAt(0) * 17) % 1000;
-    const valB = (positiveSeed + b.action.charCodeAt(0) * 17) % 1000;
+    const valA = hashString(`${userId}:${dateStr}:${a.action}`);
+    const valB = hashString(`${userId}:${dateStr}:${b.action}`);
     return valA - valB;
   });
 
-  // Select 3 rotated pool missions for today
   const todaysRotated = sortedPool.slice(0, 3);
-
   return loginMission ? [loginMission, ...todaysRotated] : todaysRotated;
 };
 
@@ -173,20 +168,89 @@ const getTodayStartUTC = (): Date => {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
 };
 
+const getCurrentUtcWeekBounds = (now = new Date()) => {
+  const dayOfWeek = now.getUTCDay(); // 0=Dom, 1=Lun, ...
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+
+  const weekStart = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + diffToMonday, 0, 0, 0, 0)
+  );
+  const weekEnd = new Date(
+    Date.UTC(
+      weekStart.getUTCFullYear(),
+      weekStart.getUTCMonth(),
+      weekStart.getUTCDate() + 6,
+      23,
+      59,
+      59,
+      0
+    )
+  );
+
+  // Clave ISO semanal YYYY-Www basada en el jueves de la semana actual
+  const thursday = new Date(weekStart);
+  thursday.setUTCDate(weekStart.getUTCDate() + 3);
+  const yearStart = new Date(Date.UTC(thursday.getUTCFullYear(), 0, 1));
+  const weekNum = Math.ceil(((thursday.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  const weekKey = `${thursday.getUTCFullYear()}-W${String(weekNum).padStart(2, '0')}`;
+
+  return { weekStart, weekEnd, weekKey };
+};
+
+/**
+ * Misión interna inactiva (`active: false`) usada exclusivamente como clave
+ * foránea en `UserMissionProgress` para aprovechar el índice único
+ * `@@unique([userId, missionId, resetAt])` como candado atómico de reclamos.
+ */
+const getOrCreateSystemMission = async (action: 'STREAK_REWARD' | 'COMMUNITY_WEEKLY') => {
+  const existing = await prisma.mission.findFirst({ where: { action } });
+  if (existing) return existing;
+
+  const meta =
+    action === 'STREAK_REWARD'
+      ? {
+          title: '[Sistema] Recompensa de Racha Diaria',
+          description: 'Registro interno de reclamos del calendario de racha diaria.',
+          type: 'DAILY',
+          goal: 1,
+          xpReward: 0,
+          stardustReward: 0,
+        }
+      : {
+          title: '[Sistema] Desafío Cooperativo Semanal',
+          description: 'Registro interno de reclamos del desafío cooperativo semanal.',
+          type: 'WEEKLY',
+          goal: 250,
+          xpReward: 150,
+          stardustReward: 200,
+        };
+
+  return prisma.mission.create({
+    data: {
+      ...meta,
+      action,
+      active: false,
+    },
+  });
+};
+
+const loadActiveMissions = async (): Promise<any[]> => {
+  if (missionListCache && Date.now() - missionListCache.timestamp < MISSION_LIST_CACHE_TTL_MS) {
+    return missionListCache.data as any[];
+  }
+  const missions = await prisma.mission.findMany({
+    where: { active: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  missionListCache = { data: missions, timestamp: Date.now() };
+  return missions;
+};
+
 export const getUserMissions = async (userId: string) => {
   await seedDefaultMissions();
   await trackMissionProgress(userId, 'DAILY_LOGIN').catch(() => {});
 
-  let missions: any[];
-  if (missionListCache && Date.now() - missionListCache.timestamp < MISSION_LIST_CACHE_TTL_MS) {
-    missions = missionListCache.data as any[];
-  } else {
-    missions = await prisma.mission.findMany({
-      where: { active: true },
-      orderBy: { createdAt: 'asc' },
-    });
-    missionListCache = { data: missions, timestamp: Date.now() };
-  }
+  const missions = await loadActiveMissions();
 
   const progressRecords = await prisma.userMissionProgress.findMany({
     where: {
@@ -203,9 +267,9 @@ export const getUserMissions = async (userId: string) => {
     }
   }
 
-  const mapped = missions.map(m => {
+  const mapped = missions.map((m) => {
     const userProgress = progressMap.get(m.id);
-    const isDone = userProgress ? (userProgress.completed || userProgress.progress >= m.goal) : false;
+    const isDone = userProgress ? userProgress.completed || userProgress.progress >= m.goal : false;
     return {
       id: m.id,
       title: m.title,
@@ -271,15 +335,40 @@ export const trackMissionProgress = async (userId: string, action: string, amoun
           },
         });
       } else {
-        await prisma.userMissionProgress.create({
-          data: {
-            userId,
-            missionId: mission.id,
-            progress: newProgress,
-            completed: isCompleted,
-            resetAt,
-          },
-        });
+        try {
+          await prisma.userMissionProgress.create({
+            data: {
+              userId,
+              missionId: mission.id,
+              progress: newProgress,
+              completed: isCompleted,
+              resetAt,
+            },
+          });
+        } catch (err: any) {
+          // Carrera concurrente sobre @@unique([userId, missionId, resetAt]): re-leer y actualizar
+          if (err?.code === 'P2002') {
+            const raced = await prisma.userMissionProgress.findFirst({
+              where: {
+                userId,
+                missionId: mission.id,
+                resetAt,
+              },
+            });
+            if (raced && !raced.completed) {
+              const updatedProg = Math.min(mission.goal, raced.progress + amount);
+              await prisma.userMissionProgress.update({
+                where: { id: raced.id },
+                data: {
+                  progress: updatedProg,
+                  completed: updatedProg >= mission.goal,
+                },
+              });
+            }
+          } else {
+            throw err;
+          }
+        }
       }
     }
   } catch (err) {
@@ -288,9 +377,19 @@ export const trackMissionProgress = async (userId: string, action: string, amoun
 };
 
 export const claimMissionReward = async (userId: string, missionId: string) => {
+  await seedDefaultMissions();
   const mission = await prisma.mission.findUnique({ where: { id: missionId } });
 
-  if (!mission) throw new AppError('Misión no encontrada', 404);
+  if (!mission || !mission.active) {
+    throw new AppError('Misión no encontrada', 404);
+  }
+
+  // Validar que la misión pertenezca a las 4 misiones rotadas del día para este usuario
+  const activeMissions = await loadActiveMissions();
+  const todaysRotation = getDailyRotatedMissions(activeMissions, userId);
+  if (!todaysRotation.some((m) => m.id === missionId)) {
+    throw new AppError('Esta misión no está activa en tu rotación diaria de hoy', 400);
+  }
 
   const progress = await prisma.userMissionProgress.findFirst({
     where: {
@@ -309,9 +408,6 @@ export const claimMissionReward = async (userId: string, missionId: string) => {
     throw new AppError('Ya reclamaste la recompensa de esta misión', 400);
   }
 
-  // Atomic compare-and-set: only the request that flips claimedAt from null
-  // gets to award the reward. A parallel request will see count === 0 and be
-  // rejected instead of double-claiming.
   const claimed = await prisma.userMissionProgress.updateMany({
     where: { id: progress.id, claimedAt: null },
     data: { claimedAt: new Date() },
@@ -320,10 +416,16 @@ export const claimMissionReward = async (userId: string, missionId: string) => {
     throw new AppError('Ya reclamaste la recompensa de esta misión', 400);
   }
 
-  // Award XP and Stardust
   await awardCustomXp(userId, mission.xpReward).catch(() => {});
-  const stardustResult = await addStardust(userId, mission.stardustReward, `Misión completada: ${mission.title}`);
-  const earned = typeof stardustResult === 'object' && stardustResult ? stardustResult.stardustEarned : mission.stardustReward;
+  const stardustResult = await addStardust(
+    userId,
+    mission.stardustReward,
+    `Misión completada: ${mission.title}`
+  );
+  const earned =
+    typeof stardustResult === 'object' && stardustResult
+      ? stardustResult.stardustEarned
+      : mission.stardustReward;
 
   return {
     message: `¡Recompensa reclamada! +${mission.xpReward} XP y +${earned} Stardust ⭐`,
@@ -334,7 +436,7 @@ export const claimMissionReward = async (userId: string, missionId: string) => {
 
 export const claimAllMissions = async (userId: string) => {
   const userMissions = await getUserMissions(userId);
-  const claimable = userMissions.filter(m => m.completed && !m.claimedAt);
+  const claimable = userMissions.filter((m) => m.completed && !m.claimedAt);
 
   if (claimable.length === 0) {
     throw new AppError('No tienes misiones completadas pendientes por reclamar', 400);
@@ -342,6 +444,7 @@ export const claimAllMissions = async (userId: string) => {
 
   let totalXp = 0;
   let totalStardust = 0;
+  let claimedCount = 0;
 
   for (const m of claimable) {
     const progress = await prisma.userMissionProgress.findFirst({
@@ -354,27 +457,35 @@ export const claimAllMissions = async (userId: string) => {
     });
 
     if (progress && progress.completed && !progress.claimedAt) {
-      // Atomic compare-and-set per mission (prevents parallel double-claim)
       const claimed = await prisma.userMissionProgress.updateMany({
         where: { id: progress.id, claimedAt: null },
         data: { claimedAt: new Date() },
       });
       if (claimed.count === 0) continue;
+      claimedCount++;
       totalXp += m.xpReward;
       totalStardust += m.stardustReward;
     }
+  }
+
+  if (claimedCount === 0) {
+    throw new AppError('No tienes misiones completadas pendientes por reclamar', 400);
   }
 
   if (totalXp > 0) {
     await awardCustomXp(userId, totalXp).catch(() => {});
   }
   if (totalStardust > 0) {
-    await addStardust(userId, totalStardust, `Recompensa por Misiones (Reclamar Todo - ${claimable.length} misiones)`);
+    await addStardust(
+      userId,
+      totalStardust,
+      `Recompensa por Misiones (Reclamar Todo - ${claimedCount} misiones)`
+    );
   }
 
   return {
-    message: `¡Has reclamado ${claimable.length} misión(es)! +${totalXp} XP y +${totalStardust} ⭐ Stardust`,
-    claimedCount: claimable.length,
+    message: `¡Has reclamado ${claimedCount} misión(es)! +${totalXp} XP y +${totalStardust} ⭐ Stardust`,
+    claimedCount,
     totalXp,
     totalStardust,
   };
@@ -382,82 +493,248 @@ export const claimAllMissions = async (userId: string) => {
 
 export const STREAK_REWARDS = [
   { day: 1, stardust: 15, xp: 0, label: '15 ★ Stardust' },
-  { day: 2, stardust: 25, xp: 50, label: '25 ★ Stardust + 50 XP' },
-  { day: 3, stardust: 40, xp: 0, label: '40 ★ Stardust' },
-  { day: 4, stardust: 60, xp: 0, label: '60 ★ Stardust' },
-  { day: 5, stardust: 75, xp: 150, label: '75 ★ Stardust + 150 XP' },
-  { day: 6, stardust: 100, xp: 0, label: '100 ★ Stardust' },
-  { day: 7, stardust: 300, xp: 300, isChest: true, label: '✦ Cofre Misterioso + 300 ★ Stardust' },
+  { day: 2, stardust: 25, xp: 40, label: '25 ★ + 40 XP' },
+  { day: 3, stardust: 35, xp: 0, label: '35 ★ Stardust' },
+  { day: 4, stardust: 50, xp: 0, label: '50 ★ Stardust' },
+  { day: 5, stardust: 65, xp: 80, label: '65 ★ + 80 XP' },
+  { day: 6, stardust: 85, xp: 0, label: '85 ★ Stardust' },
+  { day: 7, stardust: 150, xp: 150, isChest: true, label: '✦ Bonus Día 7 + 150 ★ + 150 XP' },
 ];
+
+const computeConsecutiveUtcStreak = (dateStrings: string[]): number => {
+  if (dateStrings.length === 0) return 0;
+  const uniqueSet = new Set(dateStrings);
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+  const yesterday = new Date(now);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const yesterdayStr = yesterday.toISOString().slice(0, 10);
+
+  let cursorStr: string | null = null;
+  if (uniqueSet.has(todayStr)) cursorStr = todayStr;
+  else if (uniqueSet.has(yesterdayStr)) cursorStr = yesterdayStr;
+  else return 0;
+
+  let streak = 0;
+  const cursor = new Date(`${cursorStr}T00:00:00.000Z`);
+  while (uniqueSet.has(cursor.toISOString().slice(0, 10))) {
+    streak++;
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  return streak;
+};
 
 export const getDailyStreak = async (userId: string) => {
   await trackMissionProgress(userId, 'DAILY_LOGIN').catch(() => {});
-  const today = new Date();
-  // UTC, igual que el resto del sistema de misiones/recompensas diarias:
-  // antes usaba medianoche LOCAL, por lo que la racha se reseteaba en horas
-  // distintas a las misiones según la zona horaria del servidor.
-  today.setUTCHours(0, 0, 0, 0);
+  const todayStart = getTodayStartUTC();
+  const todayReset = getTodayResetDate();
+  const lookbackStart = new Date(Date.now() - 35 * 24 * 60 * 60 * 1000);
 
-  // Check login check-in progress
   const loginMission = await prisma.mission.findFirst({ where: { action: 'DAILY_LOGIN' } });
-  let currentStreak = 1;
+  const streakMission = await getOrCreateSystemMission('STREAK_REWARD');
+
+  const dateStrings: string[] = [];
   let hasCheckedInToday = false;
 
   if (loginMission) {
-    const todayProgress = await prisma.userMissionProgress.findFirst({
-      where: {
-        userId,
-        missionId: loginMission.id,
-        resetAt: { gte: today },
-      },
-    });
-
-    if (todayProgress) {
-      hasCheckedInToday = !!todayProgress.claimedAt || todayProgress.completed;
-    }
-
-    // Count recent check-ins in the last 7 days
-    const recentCheckins = await prisma.userMissionProgress.count({
+    const loginRows = await prisma.userMissionProgress.findMany({
       where: {
         userId,
         missionId: loginMission.id,
         completed: true,
-        resetAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
+        resetAt: { gte: lookbackStart },
       },
+      select: { resetAt: true },
     });
-    currentStreak = Math.min(7, Math.max(1, recentCheckins));
+
+    for (const row of loginRows) {
+      dateStrings.push(new Date(row.resetAt).toISOString().slice(0, 10));
+      if (new Date(row.resetAt) >= todayStart) {
+        hasCheckedInToday = true;
+      }
+    }
   }
+
+  if (prisma?.dailyReward?.findMany) {
+    const dailyRewards = await prisma.dailyReward.findMany({
+      where: { userId, claimedAt: { gte: lookbackStart } },
+      select: { claimDate: true, claimedAt: true },
+    });
+    for (const dr of dailyRewards) {
+      dateStrings.push(dr.claimDate || new Date(dr.claimedAt).toISOString().slice(0, 10));
+    }
+  }
+
+  const consecutive = computeConsecutiveUtcStreak(dateStrings);
+  const currentStreak = Math.max(hasCheckedInToday ? 1 : 0, consecutive);
+  const cycleDay = currentStreak > 0 ? ((currentStreak - 1) % 7) + 1 : 1;
+
+  const claimedTodayRow = await prisma.userMissionProgress.findFirst({
+    where: {
+      userId,
+      missionId: streakMission.id,
+      resetAt: todayReset,
+    },
+    select: { claimedAt: true },
+  });
+  const claimedToday = Boolean(claimedTodayRow?.claimedAt);
 
   return {
     currentStreak,
+    cycleDay,
     hasCheckedInToday,
-    days: STREAK_REWARDS.map(r => ({
+    canClaimToday: !claimedToday && hasCheckedInToday,
+    claimedToday,
+    days: STREAK_REWARDS.map((r) => ({
       ...r,
-      isCompleted: r.day <= currentStreak && hasCheckedInToday,
-      isCurrent: r.day === currentStreak,
+      isCompleted: r.day < cycleDay || (r.day === cycleDay && claimedToday),
+      isCurrent: r.day === cycleDay,
     })),
   };
 };
 
-export const getCommunityChallenge = async () => {
-  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  const postsCount = await prisma.post.count({ where: { createdAt: { gte: weekAgo } } });
-  const commentsCount = await prisma.comment.count({ where: { createdAt: { gte: weekAgo } } });
-  
-  const totalContrib = postsCount + commentsCount;
-  const GOAL = 250;
-  const progressPct = Math.min(100, Math.round((totalContrib / GOAL) * 100));
+export const claimDailyStreakReward = async (userId: string) => {
+  const streak = await getDailyStreak(userId);
+  if (streak.claimedToday) {
+    throw new AppError('Ya reclamaste tu recompensa de racha diaria hoy', 400);
+  }
+
+  const reward = STREAK_REWARDS.find((r) => r.day === streak.cycleDay) || STREAK_REWARDS[0];
+  const streakMission = await getOrCreateSystemMission('STREAK_REWARD');
+  const todayReset = getTodayResetDate();
+
+  // Candado atómico en Postgres mediante @@unique([userId, missionId, resetAt])
+  try {
+    await prisma.userMissionProgress.create({
+      data: {
+        userId,
+        missionId: streakMission.id,
+        progress: streak.cycleDay,
+        completed: true,
+        claimedAt: new Date(),
+        resetAt: todayReset,
+      },
+    });
+  } catch (err: any) {
+    if (err?.code === 'P2002') {
+      throw new AppError('Ya reclamaste tu recompensa de racha diaria hoy', 400);
+    }
+    throw err;
+  }
+
+  const bonusChestStardust = reward.isChest
+    ? Math.floor(Math.random() * 71) + 50 // +50 a +120 ★ bonus Día 7
+    : 0;
+  const totalStardust = reward.stardust + bonusChestStardust;
+
+  if (totalStardust > 0) {
+    await addStardust(userId, totalStardust, `Racha Diaria Día ${reward.day}`, {
+      skipMultiplier: true,
+    });
+  }
+  if (reward.xp > 0) {
+    await awardCustomXp(userId, reward.xp).catch(() => {});
+  }
+
+  const chestSuffix =
+    bonusChestStardust > 0 ? ` (incluye +${bonusChestStardust} ★ del cofre de Día 7)` : '';
 
   return {
-    title: '✦ Desafío Semanal de la Comunidad',
-    description: 'Entre todos los miembros del Gremio, alcancen 250 publicaciones y comentarios esta semana.',
-    goal: GOAL,
-    currentProgress: totalContrib,
-    progressPct,
-    completed: totalContrib >= GOAL,
-    rewardStardust: 300,
-    rewardXp: 200,
+    message: `¡Racha Día ${reward.day} reclamada! +${totalStardust} ⭐ Stardust${reward.xp > 0 ? ` y +${reward.xp} XP` : ''}${chestSuffix}`,
+    day: reward.day,
+    stardustAwarded: totalStardust,
+    xpAwarded: reward.xp,
+    bonusChestStardust,
   };
 };
 
+export const getCommunityChallenge = async (userId?: string) => {
+  const { weekStart, weekEnd, weekKey } = getCurrentUtcWeekBounds();
+  const [postsCount, commentsCount] = await Promise.all([
+    prisma.post.count({ where: { createdAt: { gte: weekStart } } }),
+    prisma.comment.count({ where: { createdAt: { gte: weekStart } } }),
+  ]);
 
+  const totalContrib = postsCount + commentsCount;
+  const GOAL = 250;
+  const REWARD_STARDUST = 200;
+  const REWARD_XP = 150;
+  const progressPct = Math.min(100, Math.round((totalContrib / GOAL) * 100));
+  const completed = totalContrib >= GOAL;
+
+  let hasClaimed = false;
+  if (userId) {
+    const weeklyMission = await getOrCreateSystemMission('COMMUNITY_WEEKLY');
+    const existingClaim = await prisma.userMissionProgress.findFirst({
+      where: {
+        userId,
+        missionId: weeklyMission.id,
+        resetAt: weekEnd,
+      },
+      select: { claimedAt: true },
+    });
+    hasClaimed = Boolean(existingClaim?.claimedAt);
+  }
+
+  return {
+    title: '✦ Desafío Semanal de la Comunidad',
+    description:
+      'Entre todos los miembros del Gremio, alcancen 250 publicaciones y comentarios esta semana.',
+    goal: GOAL,
+    currentProgress: totalContrib,
+    progressPct,
+    completed,
+    rewardStardust: REWARD_STARDUST,
+    rewardXp: REWARD_XP,
+    weekKey,
+    hasClaimed,
+    canClaim: completed && !hasClaimed,
+  };
+};
+
+export const claimCommunityChallenge = async (userId: string) => {
+  const challenge = await getCommunityChallenge(userId);
+  if (!challenge.completed) {
+    throw new AppError('El desafío semanal aún no ha alcanzado la meta', 400);
+  }
+  if (challenge.hasClaimed) {
+    throw new AppError('Ya reclamaste la recompensa del desafío de esta semana', 400);
+  }
+
+  const { weekEnd, weekKey } = getCurrentUtcWeekBounds();
+  const weeklyMission = await getOrCreateSystemMission('COMMUNITY_WEEKLY');
+
+  // Candado atómico por usuario y semana mediante @@unique([userId, missionId, resetAt])
+  try {
+    await prisma.userMissionProgress.create({
+      data: {
+        userId,
+        missionId: weeklyMission.id,
+        progress: challenge.goal,
+        completed: true,
+        claimedAt: new Date(),
+        resetAt: weekEnd,
+      },
+    });
+  } catch (err: any) {
+    if (err?.code === 'P2002') {
+      throw new AppError('Ya reclamaste la recompensa del desafío de esta semana', 400);
+    }
+    throw err;
+  }
+
+  await addStardust(
+    userId,
+    challenge.rewardStardust,
+    `Desafío Semanal de la Comunidad (${weekKey})`,
+    { skipMultiplier: true }
+  );
+  await awardCustomXp(userId, challenge.rewardXp).catch(() => {});
+
+  return {
+    message: `¡Recompensa del Desafío Semanal reclamada! +${challenge.rewardStardust} ⭐ Stardust y +${challenge.rewardXp} XP`,
+    stardustAwarded: challenge.rewardStardust,
+    xpAwarded: challenge.rewardXp,
+    weekKey,
+  };
+};

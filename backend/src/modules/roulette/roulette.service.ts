@@ -4,6 +4,24 @@ import * as GamificationRepository from '../gamification/gamification.repository
 import { getXpMultiplierForUser } from '../subscriptions/platform-subscriptions.service';
 import { addStardust, spendStardust, getStardustBalance } from '../ecosystem/stardust.service';
 import { addSeasonPassXp } from '../ecosystem/seasons.service';
+import { getLevelFromXp } from '@gremio-estelar/shared';
+
+const activeSpinUsers = new Set<string>();
+
+const syncUserLevelAfterXp = async (userId: string) => {
+  if (
+    typeof GamificationRepository.getUserGamificationProfile !== 'function' ||
+    typeof GamificationRepository.setUserLevel !== 'function'
+  ) {
+    return;
+  }
+  const profile = await GamificationRepository.getUserGamificationProfile(userId);
+  if (!profile) return;
+  const computedLevel = getLevelFromXp(profile.xp);
+  if (computedLevel > profile.level) {
+    await GamificationRepository.setUserLevel(userId, computedLevel);
+  }
+};
 
 // ── Enhanced Prize Pool (Includes Mystic Chests & Epic Rewards) ──
 // Balanced so the expected Stardust value per spin stays well BELOW the
@@ -175,146 +193,166 @@ export const getStatus = async (userId: string) => {
 };
 
 export const spin = async (userId: string) => {
-  const status = await getStatus(userId);
-  if (!status.canSpin) {
-    throw new AppError('Ya giraste la ruleta hoy. Vuelve en 24h o gira con Polvo Estelar.', 429);
+  if (activeSpinUsers.has(userId)) {
+    throw new AppError('Ya tienes un giro de ruleta en proceso. Espera un momento.', 429);
   }
+  activeSpinUsers.add(userId);
+  try {
+    const status = await getStatus(userId);
+    if (!status.canSpin) {
+      throw new AppError('Ya giraste la ruleta hoy. Vuelve en 24h o gira con Polvo Estelar.', 429);
+    }
 
-  const prize = pickPrize();
-  const streakBonusPercent = status.streakBonusPercent || 0;
-  
-  let finalXp = prize.value > 0 ? Math.round(prize.value * (1 + streakBonusPercent / 100)) : 0;
-  let finalStardust = prize.stardust || 0;
-  let chestDetails = null;
+    const prize = pickPrize();
+    const streakBonusPercent = status.streakBonusPercent || 0;
+    
+    let finalXp = prize.value > 0 ? Math.round(prize.value * (1 + streakBonusPercent / 100)) : 0;
+    let finalStardust = prize.stardust || 0;
+    let chestDetails = null;
 
-  if (prize.type === 'CHEST' && prize.chestType) {
-    chestDetails = await processChestReward(userId, prize.chestType);
-    finalXp += chestDetails.bonusXp;
-    finalStardust += chestDetails.bonusStardust;
+    if (prize.type === 'CHEST' && prize.chestType) {
+      chestDetails = await processChestReward(userId, prize.chestType);
+      finalXp += chestDetails.bonusXp;
+      finalStardust += chestDetails.bonusStardust;
+    }
+
+    // Multiplicador de XP del plan (prometido en /premium) aplicado al total.
+    const xpMultiplier = await getXpMultiplierForUser(userId);
+    if (finalXp > 0 && xpMultiplier > 1) {
+      finalXp = Math.max(1, Math.round(finalXp * xpMultiplier));
+    }
+
+    // Award XP & Stardust
+    if (finalXp > 0) {
+      await GamificationRepository.addXpToUser(userId, finalXp);
+      await syncUserLevelAfterXp(userId).catch(() => {});
+      await addSeasonPassXp(userId, finalXp).catch(() => {});
+    }
+    if (finalStardust > 0) {
+      await addStardust(userId, finalStardust, `Ruleta: ${prize.label}`).catch(() => {});
+    }
+
+    // Record spin
+    await prisma.rouletteSpin.create({
+      data: {
+        userId,
+        prize: prize.id,
+        prizeLabel: prize.label,
+        prizeValue: finalXp,
+      },
+    });
+
+    const prizeIndex = PRIZES.findIndex((p) => p.id === prize.id);
+    const segmentAngle = 360 / PRIZES.length;
+    const targetAngle = segmentAngle * prizeIndex;
+    const randomOffset = Math.random() * segmentAngle * 0.8;
+    const rotation = 720 + (360 - targetAngle - randomOffset);
+
+    let message = `¡Ganaste ${prize.label}! (+${finalXp} XP, ★ ${finalStardust} Stardust)`;
+    if (chestDetails && chestDetails.itemsWon.length > 0) {
+      message = `¡Abriste ${prize.label}! Ganaste +${finalXp} XP, ★ ${finalStardust} Stardust y ${chestDetails.itemsWon.join(', ')}`;
+    }
+
+    return {
+      prize,
+      rotation,
+      finalXp,
+      finalStardust,
+      chestDetails,
+      streakBonusPercent,
+      message,
+    };
+  } finally {
+    activeSpinUsers.delete(userId);
   }
-
-  // Multiplicador de XP del plan (prometido en /premium) aplicado al total.
-  const xpMultiplier = await getXpMultiplierForUser(userId);
-  if (finalXp > 0 && xpMultiplier > 1) {
-    finalXp = Math.max(1, Math.round(finalXp * xpMultiplier));
-  }
-
-  // Award XP & Stardust
-  if (finalXp > 0) {
-    await GamificationRepository.addXpToUser(userId, finalXp);
-    await addSeasonPassXp(userId, finalXp).catch(() => {});
-  }
-  if (finalStardust > 0) {
-    await addStardust(userId, finalStardust, `Ruleta: ${prize.label}`).catch(() => {});
-  }
-
-  // Record spin
-  await prisma.rouletteSpin.create({
-    data: {
-      userId,
-      prize: prize.id,
-      prizeLabel: prize.label,
-      prizeValue: finalXp,
-    },
-  });
-
-  const prizeIndex = PRIZES.findIndex((p) => p.id === prize.id);
-  const segmentAngle = 360 / PRIZES.length;
-  const targetAngle = segmentAngle * prizeIndex;
-  const randomOffset = Math.random() * segmentAngle * 0.8;
-  const rotation = 720 + (360 - targetAngle - randomOffset);
-
-  let message = `¡Ganaste ${prize.label}! (+${finalXp} XP, ★ ${finalStardust} Stardust)`;
-  if (chestDetails && chestDetails.itemsWon.length > 0) {
-    message = `¡Abriste ${prize.label}! Ganaste +${finalXp} XP, ★ ${finalStardust} Stardust y ${chestDetails.itemsWon.join(', ')}`;
-  }
-
-  return {
-    prize,
-    rotation,
-    finalXp,
-    finalStardust,
-    chestDetails,
-    streakBonusPercent,
-    message,
-  };
 };
 
 export const spinWithStardust = async (userId: string) => {
-  // Anti-farm: cap paid spins per day (UTC). spendStardust records a
-  // StardustTransaction with reason 'Giro extra de Ruleta', which we count.
-  const startOfDay = new Date();
-  startOfDay.setUTCHours(0, 0, 0, 0);
-  const paidSpinsToday = await prisma.stardustTransaction.count({
-    where: {
-      userId,
-      reason: 'Giro extra de Ruleta',
-      createdAt: { gte: startOfDay },
-    },
-  });
-  if (paidSpinsToday >= MAX_PAID_SPINS_PER_DAY) {
-    throw new AppError(`Límite diario de ${MAX_PAID_SPINS_PER_DAY} giros pagados alcanzado. Vuelve mañana.`, 429);
+  if (activeSpinUsers.has(userId)) {
+    throw new AppError('Ya tienes un giro de ruleta en proceso. Espera un momento.', 429);
   }
+  activeSpinUsers.add(userId);
+  try {
+    // Anti-farm: cap paid spins per day (UTC). spendStardust records a
+    // StardustTransaction with reason 'Giro extra de Ruleta', which we count.
+    const startOfDay = new Date();
+    startOfDay.setUTCHours(0, 0, 0, 0);
+    const paidSpinsToday = await prisma.stardustTransaction.count({
+      where: {
+        userId,
+        reason: 'Giro extra de Ruleta',
+        createdAt: { gte: startOfDay },
+      },
+    });
+    if (paidSpinsToday >= MAX_PAID_SPINS_PER_DAY) {
+      throw new AppError(`Límite diario de ${MAX_PAID_SPINS_PER_DAY} giros pagados alcanzado. Vuelve mañana.`, 429);
+    }
 
-  await spendStardust(userId, EXTRA_SPIN_STARDUST_COST, 'Giro extra de Ruleta');
+    await spendStardust(userId, EXTRA_SPIN_STARDUST_COST, 'Giro extra de Ruleta');
 
-  const prize = pickPrize();
-  const streakInfo = await calculateStreak(userId);
-  const streakBonusPercent = Math.min(50, Math.max(0, (streakInfo.currentStreak - 1) * 5));
-  
-  let finalXp = prize.value > 0 ? Math.round(prize.value * (1 + streakBonusPercent / 100)) : 0;
-  let finalStardust = prize.stardust || 0;
-  let chestDetails = null;
+    const prize = pickPrize();
+    const streakInfo = await calculateStreak(userId);
+    const streakBonusPercent = Math.min(50, Math.max(0, (streakInfo.currentStreak - 1) * 5));
+    
+    let finalXp = prize.value > 0 ? Math.round(prize.value * (1 + streakBonusPercent / 100)) : 0;
+    let finalStardust = prize.stardust || 0;
+    let chestDetails = null;
 
-  if (prize.type === 'CHEST' && prize.chestType) {
-    chestDetails = await processChestReward(userId, prize.chestType);
-    finalXp += chestDetails.bonusXp;
-    finalStardust += chestDetails.bonusStardust;
+    if (prize.type === 'CHEST' && prize.chestType) {
+      chestDetails = await processChestReward(userId, prize.chestType);
+      finalXp += chestDetails.bonusXp;
+      finalStardust += chestDetails.bonusStardust;
+    }
+
+    // Multiplicador de XP del plan (prometido en /premium) aplicado al total.
+    const xpMultiplier = await getXpMultiplierForUser(userId);
+    if (finalXp > 0 && xpMultiplier > 1) {
+      finalXp = Math.max(1, Math.round(finalXp * xpMultiplier));
+    }
+
+    if (finalXp > 0) {
+      await GamificationRepository.addXpToUser(userId, finalXp);
+      await syncUserLevelAfterXp(userId).catch(() => {});
+      // Los giros pagados aportan 25% al Pase Estelar y NUNCA disparan Prestigio
+      // 50+ para impedir convertir giros de 50 ★ en ganancia neta de Stardust.
+      await addSeasonPassXp(userId, Math.round(finalXp * 0.25), { allowPrestige: false }).catch(() => {});
+    }
+    if (finalStardust > 0) {
+      await addStardust(userId, finalStardust, `Ruleta (Extra): ${prize.label}`).catch(() => {});
+    }
+
+    await prisma.rouletteSpin.create({
+      data: {
+        userId,
+        prize: prize.id,
+        prizeLabel: prize.label,
+        prizeValue: finalXp,
+      },
+    });
+
+    const prizeIndex = PRIZES.findIndex((p) => p.id === prize.id);
+    const segmentAngle = 360 / PRIZES.length;
+    const targetAngle = segmentAngle * prizeIndex;
+    const randomOffset = Math.random() * segmentAngle * 0.8;
+    const rotation = 720 + (360 - targetAngle - randomOffset);
+
+    let message = `¡Ganaste ${prize.label}! (+${finalXp} XP, ★ ${finalStardust} Stardust)`;
+    if (chestDetails && chestDetails.itemsWon.length > 0) {
+      message = `¡Abriste ${prize.label}! Ganaste +${finalXp} XP, ★ ${finalStardust} Stardust y ${chestDetails.itemsWon.join(', ')}`;
+    }
+
+    return {
+      prize,
+      rotation,
+      finalXp,
+      finalStardust,
+      chestDetails,
+      streakBonusPercent,
+      message,
+    };
+  } finally {
+    activeSpinUsers.delete(userId);
   }
-
-  // Multiplicador de XP del plan (prometido en /premium) aplicado al total.
-  const xpMultiplier = await getXpMultiplierForUser(userId);
-  if (finalXp > 0 && xpMultiplier > 1) {
-    finalXp = Math.max(1, Math.round(finalXp * xpMultiplier));
-  }
-
-  if (finalXp > 0) {
-    await GamificationRepository.addXpToUser(userId, finalXp);
-    await addSeasonPassXp(userId, finalXp).catch(() => {});
-  }
-  if (finalStardust > 0) {
-    await addStardust(userId, finalStardust, `Ruleta (Extra): ${prize.label}`).catch(() => {});
-  }
-
-  await prisma.rouletteSpin.create({
-    data: {
-      userId,
-      prize: prize.id,
-      prizeLabel: prize.label,
-      prizeValue: finalXp,
-    },
-  });
-
-  const prizeIndex = PRIZES.findIndex((p) => p.id === prize.id);
-  const segmentAngle = 360 / PRIZES.length;
-  const targetAngle = segmentAngle * prizeIndex;
-  const randomOffset = Math.random() * segmentAngle * 0.8;
-  const rotation = 720 + (360 - targetAngle - randomOffset);
-
-  let message = `¡Ganaste ${prize.label}! (+${finalXp} XP, ★ ${finalStardust} Stardust)`;
-  if (chestDetails && chestDetails.itemsWon.length > 0) {
-    message = `¡Abriste ${prize.label}! Ganaste +${finalXp} XP, ★ ${finalStardust} Stardust y ${chestDetails.itemsWon.join(', ')}`;
-  }
-
-  return {
-    prize,
-    rotation,
-    finalXp,
-    finalStardust,
-    chestDetails,
-    streakBonusPercent,
-    message,
-  };
 };
 
 export const getStats = async (userId: string) => {

@@ -14,6 +14,31 @@ import { sanitizeString } from '../../middleware/sanitize';
 
 // ========== POSTS ==========
 
+const MAX_REWARDED_POSTS_PER_DAY = 5;
+const MAX_REWARDED_LIKES_PER_DAY = 10;
+const MAX_REWARDED_COMMENTS_PER_DAY = 10;
+
+const getTodayStartUTC = (): Date => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
+};
+
+const canEarnDailySocialStardust = async (
+  userId: string,
+  reason: string,
+  maxPerDay: number
+): Promise<boolean> => {
+  if (!prisma?.stardustTransaction?.count) return true;
+  const count = await prisma.stardustTransaction.count({
+    where: {
+      userId,
+      reason,
+      createdAt: { gte: getTodayStartUTC() },
+    },
+  });
+  return count < maxPerDay;
+};
+
 export const createPost = async (payload: CreatePostPayload, userId: string, mentionedUserIds?: string[]) => {
   const cleanContent = sanitizeString(payload.content || '');
   const post = await PostsRepository.createPost({
@@ -52,9 +77,13 @@ export const createPost = async (payload: CreatePostPayload, userId: string, men
   const fullPost = await PostsRepository.findPostById(post.id);
   if (!fullPost) throw new AppError('Error al crear publicación', 500);
 
-  // Gamification: Track missions & award stardust
+  // Gamification: Track missions & award stardust (con tope diario anti-farm)
   trackMissionProgress(userId, 'POST_CREATE').catch(() => {});
-  addStardust(userId, 5, 'Publicación creada').catch(() => {});
+  canEarnDailySocialStardust(userId, 'Publicación creada', MAX_REWARDED_POSTS_PER_DAY)
+    .then((allowed) => {
+      if (allowed) return addStardust(userId, 5, 'Publicación creada');
+    })
+    .catch(() => {});
 
   const formatted = formatPost(fullPost);
 
@@ -461,9 +490,37 @@ export const likePost = async (postId: string, userId: string) => {
   }
 
   if (created) {
-    // Gamification: Track missions & award stardust only on fresh like creation
-    trackMissionProgress(userId, 'POST_LIKE').catch(() => {});
-    addStardust(userId, 2, 'Like agregado').catch(() => {});
+    // Anti-farm: marcar (userId, postId) para que quitar like y volver a darlo
+    // no vuelva a otorgar Stardust ni avance de misión en la misma publicación.
+    let firstTimeRewardForPost = true;
+    if (prisma?.systemLog?.findFirst) {
+      const likeMarker = `LIKE_REWARD:${userId}:${postId}`;
+      const existingMarker = await prisma.systemLog.findFirst({
+        where: { message: likeMarker },
+        select: { id: true },
+      }).catch(() => null);
+
+      if (existingMarker) {
+        firstTimeRewardForPost = false;
+      } else if (prisma.systemLog.create) {
+        await prisma.systemLog.create({
+          data: {
+            level: 'INFO',
+            message: likeMarker,
+            context: JSON.stringify({ userId, postId }),
+          },
+        }).catch(() => {});
+      }
+    }
+
+    if (firstTimeRewardForPost) {
+      trackMissionProgress(userId, 'POST_LIKE').catch(() => {});
+      canEarnDailySocialStardust(userId, 'Like agregado', MAX_REWARDED_LIKES_PER_DAY)
+        .then((allowed) => {
+          if (allowed) return addStardust(userId, 2, 'Like agregado');
+        })
+        .catch(() => {});
+    }
 
     // Notify post owner
     if (post.userId !== userId) {
@@ -521,9 +578,13 @@ export const createComment = async (postId: string, payload: CreateCommentPayloa
     }
   }
 
-  // Gamification: Track missions & award stardust
+  // Gamification: Track missions & award stardust (con tope diario anti-farm)
   trackMissionProgress(userId, 'COMMENT_CREATE').catch(() => {});
-  addStardust(userId, 3, 'Comentario agregado').catch(() => {});
+  canEarnDailySocialStardust(userId, 'Comentario agregado', MAX_REWARDED_COMMENTS_PER_DAY)
+    .then((allowed) => {
+      if (allowed) return addStardust(userId, 3, 'Comentario agregado');
+    })
+    .catch(() => {});
 
   // Process mentions & notify
   const commenter = await UserRepository.findById(userId);

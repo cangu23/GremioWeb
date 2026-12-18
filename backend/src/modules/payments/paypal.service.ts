@@ -4,6 +4,13 @@ import { PLATFORM_PLANS } from '../subscriptions/platform-subscriptions.service'
 import { VERIFICATION_PRICE, VERIFICATION_DURATION_DAYS, hasAnyRole } from '@gremio-estelar/shared';
 import prisma from '../../database/prisma';
 import { validateCreatorCode, recordCreatorPurchase } from '../creators/creator-codes.service';
+import {
+  getOrCreateActiveSeason,
+  isLegacyClaimedArray,
+  parseClaimedLevels,
+  serializeClaimedLevels,
+} from '../ecosystem/seasons.service';
+import { isStaffRole } from '@gremio-estelar/shared';
 
 const PAYPAL_SANDBOX_BASE = 'https://api-m.sandbox.paypal.com';
 const PAYPAL_LIVE_BASE = 'https://api-m.paypal.com';
@@ -98,13 +105,39 @@ export const createPayPalOrder = async (params: CreatePayPalOrderParams) => {
     if (Math.abs(amount - VERIFICATION_PRICE) > 0.01) {
       throw new AppError('El monto no coincide con el precio de la verificación ($1.50 USD)', 400);
     }
-  } else if (type === 'SEASON_PASS') {
-    if (Math.abs(amount - 3.99) > 0.01) {
-      throw new AppError('El monto no coincide con el precio del Pase Estelar ($3.99 USD)', 400);
+  } else if (type === 'SEASON_PASS' || type === 'SEASON_PASS_BOOST') {
+    const expectedPrice = type === 'SEASON_PASS_BOOST' ? 7.99 : 3.99;
+    if (Math.abs(amount - expectedPrice) > 0.01) {
+      throw new AppError(
+        `El monto no coincide con el precio del Pase Estelar ($${expectedPrice.toFixed(2)} USD)`,
+        400
+      );
     }
-  } else if (type === 'SEASON_PASS_BOOST') {
-    if (Math.abs(amount - 7.99) > 0.01) {
-      throw new AppError('El monto no coincide con el precio del Pase Estelar + Impulso ($7.99 USD)', 400);
+
+    const activeSeason = await getOrCreateActiveSeason();
+    if (!activeSeason) {
+      throw new AppError('No hay una temporada activa en este momento', 400);
+    }
+
+    const [buyer, existingPass] = await Promise.all([
+      prisma.user.findUnique({ where: { id: userId }, select: { plan: true, role: true } }),
+      prisma.userSeasonPass.findUnique({
+        where: { userId_seasonId: { userId, seasonId: activeSeason.id } },
+      }),
+    ]);
+
+    const hasPremiumAlready = Boolean(
+      existingPass?.isPremium ||
+      isStaffRole(buyer?.role) ||
+      hasAnyRole(buyer?.role, ['VIP_STELLAR']) ||
+      (buyer?.plan && buyer.plan !== 'FREE')
+    );
+
+    if (type === 'SEASON_PASS' && hasPremiumAlready) {
+      throw new AppError('Ya tienes el Pase Estelar Premium activo en esta temporada', 400);
+    }
+    if (type === 'SEASON_PASS_BOOST' && hasPremiumAlready && (existingPass?.level || 1) >= 50) {
+      throw new AppError('Ya tienes el Pase Premium al nivel máximo (50) en esta temporada', 400);
     }
   } else if (type === 'DONATION') {
     if (amount < 1 || amount > 5000) {
@@ -272,6 +305,11 @@ async function processPayPalPayment(clientTxId: string, txLog: { id: string; con
   const payload = JSON.parse(txLog.context || '{}');
   const { userId, amount, type, planKey, recipientId, message, anonymous, creatorCode } = payload;
   const planName = planKey as string;
+
+  // Si es compra de Pase Estelar, asegurar temporada activa vigente antes de abrir la transacción
+  if (type === 'SEASON_PASS' || type === 'SEASON_PASS_BOOST') {
+    await getOrCreateActiveSeason().catch(() => null);
+  }
 
   // Guard atómico + entrega de beneficios en UNA transacción: si algo falla a
   // mitad de camino, la intención de pago sigue PENDING y PayPal reintenta el
@@ -454,7 +492,7 @@ async function processPayPalPayment(clientTxId: string, txLog: { id: string; con
     }
 
     if (type === 'SEASON_PASS' || type === 'SEASON_PASS_BOOST') {
-      const activeSeason = await tx.season.findFirst({ where: { active: true } });
+      const activeSeason = await tx.season.findFirst({ where: { active: true }, orderBy: { number: 'desc' } });
       if (!activeSeason) {
         throw new AppError('No hay una temporada activa en este momento', 400);
       }
@@ -467,11 +505,19 @@ async function processPayPalPayment(clientTxId: string, txLog: { id: string; con
       });
 
       if (existingPass) {
+        const nextLevel = Math.min(50, existingPass.level + levelsToBoost);
+        const shouldMigrateLegacy =
+          !existingPass.isPremium && isLegacyClaimedArray(existingPass.claimedLevels);
+        const migratedClaimed = shouldMigrateLegacy
+          ? serializeClaimedLevels(parseClaimedLevels(existingPass.claimedLevels, false, 0))
+          : undefined;
+
         await tx.userSeasonPass.update({
           where: { id: existingPass.id },
           data: {
             isPremium: true,
-            level: { increment: levelsToBoost },
+            level: nextLevel,
+            ...(migratedClaimed !== undefined ? { claimedLevels: migratedClaimed } : {}),
           },
         });
       } else {
@@ -479,9 +525,9 @@ async function processPayPalPayment(clientTxId: string, txLog: { id: string; con
           data: {
             userId,
             seasonId: activeSeason.id,
-            level: 1 + levelsToBoost,
+            level: Math.min(50, 1 + levelsToBoost),
             isPremium: true,
-            claimedLevels: '[]',
+            claimedLevels: serializeClaimedLevels({ free: [], premium: [], openedChests: [] }),
           },
         });
       }

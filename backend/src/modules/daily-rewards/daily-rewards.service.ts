@@ -7,6 +7,7 @@ import { addStardust } from '../ecosystem/stardust.service';
 import { trackMissionProgress } from '../ecosystem/missions.service';
 import { addSeasonPassXp } from '../ecosystem/seasons.service';
 import * as GamificationService from '../gamification/gamification.service';
+import { getLevelFromXp } from '@gremio-estelar/shared';
 
 const DAILY_REWARDS = [
   { day: 1, xp: 50, label: 'Día 1 — 50 XP' },
@@ -206,6 +207,22 @@ export const claim = async (userId: string) => {
   const multiplier = await getXpMultiplierForUser(userId);
   const finalXp = Math.max(1, Math.round(reward.xp * multiplier));
   await GamificationRepository.addXpToUser(userId, finalXp);
+  try {
+    if (
+      typeof GamificationRepository.getUserGamificationProfile === 'function' &&
+      typeof GamificationRepository.setUserLevel === 'function'
+    ) {
+      const profile = await GamificationRepository.getUserGamificationProfile(userId);
+      if (profile) {
+        const nextLvl = getLevelFromXp(profile.xp);
+        if (nextLvl > profile.level) {
+          await GamificationRepository.setUserLevel(userId, nextLvl);
+        }
+      }
+    }
+  } catch {
+    // No bloquear el reclamo diario si la sincronización de nivel falla (o mock parcial)
+  }
   await addSeasonPassXp(userId, finalXp).catch(() => {});
   await addStardust(userId, Math.round(reward.xp / 2), `Recompensa Diaria Día ${reward.day}`).catch(() => {});
   await trackMissionProgress(userId, 'DAILY_LOGIN').catch(() => {});

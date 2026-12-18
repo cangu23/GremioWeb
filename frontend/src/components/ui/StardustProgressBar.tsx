@@ -43,6 +43,10 @@ const ACTION_NAV_LINKS: Record<string, { label: string; href: string }> = {
   VTUBER_VISIT: { label: 'Ver VTubers', href: '/vtubers' },
   EVENT_JOIN: { label: 'Ver Eventos', href: '/events' },
   DAILY_LOGIN: { label: 'Reclamar Día', href: '/daily-rewards' },
+  PET_FEED: { label: 'Ir a Mascotas', href: '/' },
+  SHOP_VISIT: { label: 'Visitar Tienda', href: '/shop' },
+  USER_FOLLOW: { label: 'Ver Creadores', href: '/vtubers' },
+  INVITE_FRIEND: { label: 'Invitar Amigos', href: '/pass' },
 };
 
 export default function StardustProgressBar() {

@@ -3,10 +3,12 @@ import * as GamificationService from './gamification.service';
 import prisma from '../../database/prisma';
 
 // Rate limit for stream XP. Stored in the DB (via a SystemLog marker row) so
-// it survives restarts and works across multiple server instances. An
-// in-memory Map would reset on restart and be bypassable with multiple pods.
-const STREAM_XP_COOLDOWN_MS = 4 * 60 * 1000; // 4 minutes (slightly less than 5 to allow margin)
+// it survives restarts and works across multiple server instances.
+const STREAM_XP_COOLDOWN_MS = 4.5 * 60 * 1000; // 4m30s between 5-minute watch ticks
+const MAX_STREAM_XP_CLAIMS_PER_DAY = 12; // max 1 hour/day = 180 base XP/day
+const STREAM_XP_BASE_PER_TICK = 15;
 const STREAM_XP_MARKER_PREFIX = 'STREAM_XP_CLAIM:';
+const inFlightStreamClaims = new Set<string>();
 
 export const getMyProfile = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -37,19 +39,45 @@ export const getAllAchievements = async (_req: Request, res: Response, next: Nex
 };
 
 export const awardStreamXp = async (req: Request, res: Response, next: NextFunction) => {
+  const userId = req.user!.id;
+  if (inFlightStreamClaims.has(userId)) {
+    res.status(429).json({ message: 'Ya hay un reclamo de XP en curso. Espera un momento.' });
+    return;
+  }
+
+  inFlightStreamClaims.add(userId);
   try {
-    const userId = req.user!.id;
-    const { minutes } = req.body;
+    // Nunca confiar en un valor mayor a 5 min enviado por el cliente: cada
+    // tick acreditado vale exactamente 5 minutos (15 XP base).
+    const watchMinutes = 5;
+    const baseXp = STREAM_XP_BASE_PER_TICK;
 
-    // Validate minutes (must be >= 5 and <= 60)
-    const watchMinutes = Math.min(Math.max(Math.round(minutes || 0), 5), 60);
-
-    // Rate limiting: check cooldown (DB-backed, shared across instances)
+    // Rate limiting: cooldown DB (4m30s) + tope diario UTC (12 ticks = 1h/día)
     const markerId = `${STREAM_XP_MARKER_PREFIX}${userId}`;
-    const lastClaim = await prisma.systemLog.findFirst({
-      where: { message: markerId },
-      orderBy: { createdAt: 'desc' },
-    });
+    const todayStartUTC = new Date();
+    todayStartUTC.setUTCHours(0, 0, 0, 0);
+
+    const [lastClaim, claimsToday] = await Promise.all([
+      prisma.systemLog.findFirst({
+        where: { message: markerId },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.systemLog.count({
+        where: {
+          message: markerId,
+          createdAt: { gte: todayStartUTC },
+        },
+      }),
+    ]);
+
+    if (claimsToday >= MAX_STREAM_XP_CLAIMS_PER_DAY) {
+      res.status(429).json({
+        message: `Límite diario de XP por ver streams alcanzado (${MAX_STREAM_XP_CLAIMS_PER_DAY} reclamos / día). Vuelve mañana.`,
+        claimsToday,
+      });
+      return;
+    }
+
     const lastClaimTime = lastClaim?.createdAt ? new Date(lastClaim.createdAt).getTime() : 0;
     if (lastClaim && Date.now() - lastClaimTime < STREAM_XP_COOLDOWN_MS) {
       const remainingSeconds = Math.ceil((STREAM_XP_COOLDOWN_MS - (Date.now() - lastClaimTime)) / 1000);
@@ -60,32 +88,25 @@ export const awardStreamXp = async (req: Request, res: Response, next: NextFunct
       return;
     }
 
-    // Calculate points: 20 pts per 5 minutes watched
-    const xpUnits = Math.floor(watchMinutes / 5);
-    const xpAmount = xpUnits * 20;
-
-    if (xpAmount <= 0) {
-      res.status(400).json({ message: 'Debes ver al menos 5 minutos para ganar puntos' });
-      return;
-    }
-
-    // Award XP: custom amount based on minutes watched
-    const result = await GamificationService.awardCustomXp(userId, xpAmount);
-
-    // Record cooldown marker (unique per user — a second concurrent claim
-    // updates the same row via upsert instead of creating duplicates)
+    // Registrar marcador ANTES de otorgar XP para cerrar ventanas concurrentes
     await prisma.systemLog.create({
       data: { level: 'INFO', message: markerId, context: JSON.stringify({ userId, watchMinutes }) },
-    }).catch(() => {});
+    });
+
+    const result = await GamificationService.awardCustomXp(userId, baseXp);
 
     res.json({
       ...result,
-      xpAwarded: xpAmount,
+      xpAwarded: result.xpAwarded,
+      baseXp,
       watchMinutes,
-      message: `+${xpAmount} XP por ver ${watchMinutes} min de stream`,
+      claimsToday: claimsToday + 1,
+      message: `+${result.xpAwarded} XP por ver ${watchMinutes} min de stream`,
     });
   } catch (err) {
     next(err);
+  } finally {
+    inFlightStreamClaims.delete(userId);
   }
 };
 

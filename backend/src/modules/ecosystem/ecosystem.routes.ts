@@ -42,7 +42,9 @@ router.post('/pass/skip-level', stardustRateLimiter, EcosystemController.skipPas
 router.post('/chest/open', stardustRateLimiter, EcosystemController.openMysteryChest);
 
 router.get('/streak', EcosystemController.getDailyStreak);
+router.post('/streak/claim', stardustRateLimiter, EcosystemController.claimDailyStreak);
 router.get('/community-challenge', EcosystemController.getCommunityChallenge);
+router.post('/community-challenge/claim', stardustRateLimiter, EcosystemController.claimCommunityChallenge);
 
 // Pet Requests (User)
 router.post('/pet-requests', PetRequestsController.createPetRequest);

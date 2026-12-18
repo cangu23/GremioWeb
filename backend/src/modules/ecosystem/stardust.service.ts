@@ -25,7 +25,12 @@ export const getStardustMultiplier = (userPlan: string, userRole: string): numbe
   return PLAN_STARDUST_MULTIPLIERS[effective] || 1.0;
 };
 
-export const addStardust = async (userId: string, baseAmount: number, reason: string) => {
+export const addStardust = async (
+  userId: string,
+  baseAmount: number,
+  reason: string,
+  options?: { skipMultiplier?: boolean }
+) => {
   if (baseAmount <= 0) {
     const u = await prisma.user.findUnique({
       where: { id: userId },
@@ -45,7 +50,9 @@ export const addStardust = async (userId: string, baseAmount: number, reason: st
 
   if (!user) throw new AppError('Usuario no encontrado', 404);
 
-  const multiplier = getStardustMultiplier(user.plan || 'FREE', user.role || 'USER');
+  const multiplier = options?.skipMultiplier
+    ? 1.0
+    : getStardustMultiplier(user.plan || 'FREE', user.role || 'USER');
   const finalAmount = Math.round(baseAmount * multiplier);
 
   const [updatedUser] = await prisma.$transaction([

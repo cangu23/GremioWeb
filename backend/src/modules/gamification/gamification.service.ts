@@ -52,9 +52,66 @@ export const getAllAchievements = async () => {
   return achievements;
 };
 
-export const awardXpForAction = async (userId: string, action: keyof typeof XP_REWARDS) => {
+const computeLongestConsecutiveDays = (isoDates: string[]): number => {
+  if (isoDates.length === 0) return 0;
+  const sorted = Array.from(new Set(isoDates)).sort();
+  let best = 1;
+  let current = 1;
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = new Date(`${sorted[i - 1]}T00:00:00.000Z`).getTime();
+    const curr = new Date(`${sorted[i]}T00:00:00.000Z`).getTime();
+    const diffDays = Math.round((curr - prev) / 86400000);
+    if (diffDays === 1) {
+      current++;
+      if (current > best) best = current;
+    } else if (diffDays > 1) {
+      current = 1;
+    }
+  }
+  return best;
+};
+
+export const awardXpForAction = async (
+  userId: string,
+  action: keyof typeof XP_REWARDS,
+  options?: { dedupeKey?: string; dailyLimit?: number }
+) => {
   const xpAmount = XP_REWARDS[action];
   if (!xpAmount) throw new AppError(`Acción '${action}' no tiene XP configurado`, 400);
+
+  if (options?.dedupeKey && prisma?.systemLog?.findFirst) {
+    const dedupeMessage = `XP_DEDUPE:${options.dedupeKey}`;
+    const alreadyAwarded = await prisma.systemLog.findFirst({
+      where: { message: dedupeMessage },
+      select: { id: true },
+    });
+    if (alreadyAwarded) {
+      return { xpAwarded: 0, skipped: true };
+    }
+    if (prisma.systemLog.create) {
+      await prisma.systemLog.create({
+        data: { level: 'INFO', message: dedupeMessage, context: JSON.stringify({ userId, action }) },
+      }).catch(() => {});
+    }
+  }
+
+  if (options?.dailyLimit && options.dailyLimit > 0 && prisma?.systemLog?.count) {
+    const dailyMessage = `XP_DAILY:${action}:${userId}`;
+    const todayStartUTC = new Date();
+    todayStartUTC.setUTCHours(0, 0, 0, 0);
+    const todayCount = await prisma.systemLog.count({
+      where: { message: dailyMessage, createdAt: { gte: todayStartUTC } },
+    });
+    if (todayCount >= options.dailyLimit) {
+      return { xpAwarded: 0, skipped: true };
+    }
+    if (prisma.systemLog.create) {
+      await prisma.systemLog.create({
+        data: { level: 'INFO', message: dailyMessage, context: JSON.stringify({ userId, action }) },
+      }).catch(() => {});
+    }
+  }
+
   return awardXpBase(userId, xpAmount);
 };
 
@@ -157,15 +214,15 @@ export async function checkAndAwardUserAchievements(userId: string) {
       if (commentCount === null) commentCount = await prisma.comment.count({ where: { userId } });
       unlocked = commentCount >= 1;
     }
-    // 4. Daily rewards & streaks
+    // 4. Daily rewards & streaks (días CONSECUTIVOS reales)
     else if (name.includes('señor del fuego') || name.includes('30 días')) {
       const spins = await prisma.rouletteSpin.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
-      const dates = Array.from(new Set(spins.map(s => s.createdAt.toISOString().split('T')[0])));
-      unlocked = dates.length >= 30;
+      const dates = spins.map(s => s.createdAt.toISOString().split('T')[0]);
+      unlocked = computeLongestConsecutiveDays(dates) >= 30;
     } else if (name.includes('invocador de la racha') || name.includes('7 días')) {
       const spins = await prisma.rouletteSpin.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
-      const dates = Array.from(new Set(spins.map(s => s.createdAt.toISOString().split('T')[0])));
-      unlocked = dates.length >= 7;
+      const dates = spins.map(s => s.createdAt.toISOString().split('T')[0]);
+      unlocked = computeLongestConsecutiveDays(dates) >= 7;
     } else if (name.includes('racha diaria')) {
       if (dailyCount === null) {
         const dRewardCount = await prisma.dailyReward.count({ where: { userId } });
@@ -301,7 +358,12 @@ export const awardAchievementManually = async (targetUserId: string, achievement
   await NotificationsService.notifyAchievement(achievement.name, targetUserId, achievement.id).catch(() => {});
 
   if (achievement.xpReward > 0) {
-    await awardCustomXp(targetUserId, achievement.xpReward).catch(() => {});
+    // Otorgar el XP exacto del logro sin multiplicador del plan ni disparo de Prestigio
+    await GamificationRepository.addXpToUser(targetUserId, achievement.xpReward);
+    const updatedLevel = getLevelFromXp(user.xp + achievement.xpReward);
+    if (updatedLevel > user.level) {
+      await GamificationRepository.setUserLevel(targetUserId, updatedLevel).catch(() => {});
+    }
   }
 
   return awarded;

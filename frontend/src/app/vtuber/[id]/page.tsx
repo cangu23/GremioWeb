@@ -145,7 +145,7 @@ function StreamRewardTimer({ vtuberName }: { vtuberName: string }) {
           })
             .then((res: any) => {
               if (res?.xpAwarded) {
-                showToast(`✦ ¡+${res.xpAwarded} XP / Stardust ganados por ver a ${vtuberName}!`, 'success');
+                showToast(`✦ ¡+${res.xpAwarded} XP para tu perfil y Pase Estelar por ver a ${vtuberName}!`, 'success');
                 setClaimedCount(c => c + 1);
               }
             })

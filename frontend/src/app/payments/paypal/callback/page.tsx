@@ -159,7 +159,10 @@ function PayPalCallbackContent() {
               {resultData?.message || 'Tu orden ha sido procesada correctamente por PayPal.'}
             </p>
 
-            {(resultData?.planKey || resultData?.type === 'VERIFICATION') && (
+            {(resultData?.planKey ||
+              resultData?.type === 'VERIFICATION' ||
+              resultData?.type === 'SEASON_PASS' ||
+              resultData?.type === 'SEASON_PASS_BOOST') && (
               <div
                 style={{
                   padding: '16px',
@@ -179,6 +182,23 @@ function PayPalCallbackContent() {
                     )}
                     <div>Monto: <strong style={{ color: '#38bdf8' }}>${resultData.amount} USD</strong></div>
                   </>
+                ) : resultData?.type === 'SEASON_PASS' || resultData?.type === 'SEASON_PASS_BOOST' ? (
+                  <>
+                    <div>
+                      ✦ <strong style={{ color: '#fbbf24' }}>
+                        {resultData.type === 'SEASON_PASS_BOOST'
+                          ? 'Pase Estelar VIP + Impulso 10 Niveles'
+                          : 'Pase Estelar VIP'}
+                      </strong>
+                    </div>
+                    {resultData.seasonName && (
+                      <div>Temporada: <strong style={{ color: '#fff' }}>{resultData.seasonName}</strong></div>
+                    )}
+                    {resultData.bonusStardust > 0 && (
+                      <div>Bono acreditado: <strong style={{ color: '#fbbf24' }}>+{Number(resultData.bonusStardust).toLocaleString()} ★ Polvo Estelar</strong></div>
+                    )}
+                    <div>Monto: <strong style={{ color: '#38bdf8' }}>${resultData.amount} USD</strong></div>
+                  </>
                 ) : (
                   <>
                     <div>Plan: <strong style={{ color: '#fff' }}>{resultData.planKey}</strong></div>
@@ -192,13 +212,23 @@ function PayPalCallbackContent() {
             )}
 
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
-              <Link
-                href="/premium"
-                className="btn btn--primary"
-                style={{ padding: '12px 24px', fontSize: '0.9rem', fontWeight: 800, borderRadius: '12px' }}
-              >
-                Ver Mi Membresía Premium →
-              </Link>
+              {resultData?.type === 'SEASON_PASS' || resultData?.type === 'SEASON_PASS_BOOST' ? (
+                <Link
+                  href="/pass"
+                  className="btn btn--primary"
+                  style={{ padding: '12px 24px', fontSize: '0.9rem', fontWeight: 800, borderRadius: '12px' }}
+                >
+                  Ir a Mi Pase Estelar →
+                </Link>
+              ) : (
+                <Link
+                  href="/premium"
+                  className="btn btn--primary"
+                  style={{ padding: '12px 24px', fontSize: '0.9rem', fontWeight: 800, borderRadius: '12px' }}
+                >
+                  Ver Mi Membresía Premium →
+                </Link>
+              )}
             </div>
           </div>
         ) : (

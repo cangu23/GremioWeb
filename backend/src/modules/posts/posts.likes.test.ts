@@ -9,6 +9,8 @@ const {
   mockLikeComment,
   mockLikeCount,
   mockLikeDeleteMany,
+  mockSystemLogFindFirst,
+  mockSystemLogCreate,
   mockTrackMission,
   mockAddStardust,
   mockNotifyLike,
@@ -22,6 +24,8 @@ const {
   mockLikeComment: vi.fn(),
   mockLikeCount: vi.fn(),
   mockLikeDeleteMany: vi.fn(),
+  mockSystemLogFindFirst: vi.fn().mockResolvedValue(null),
+  mockSystemLogCreate: vi.fn().mockResolvedValue({ id: 'log_1' }),
   mockTrackMission: vi.fn().mockResolvedValue(undefined),
   mockAddStardust: vi.fn().mockResolvedValue(undefined),
   mockNotifyLike: vi.fn().mockResolvedValue(undefined),
@@ -42,6 +46,10 @@ vi.mock('../../database/prisma', () => ({
     like: {
       count: mockLikeCount,
       deleteMany: mockLikeDeleteMany,
+    },
+    systemLog: {
+      findFirst: mockSystemLogFindFirst,
+      create: mockSystemLogCreate,
     },
   },
 }));
@@ -131,5 +139,17 @@ describe('PostsService Idempotent Likes & Authoritative Counts', () => {
 
     const unliked = await unlikeComment('comment_1', 'user_1');
     expect(unliked).toEqual({ message: 'Like eliminado del comentario', isLikedByMe: false, likesCount: 1 });
+  });
+
+  it('does not re-award stardust or mission progress on unlike + re-like of the same post', async () => {
+    mockFindPostLike.mockResolvedValueOnce(null);
+    mockLikePost.mockResolvedValueOnce({ id: 'like_2' });
+    mockSystemLogFindFirst.mockResolvedValueOnce({ id: 'marker_existing' });
+    mockLikeCount.mockResolvedValueOnce(6);
+
+    const res = await likePost('post_1', 'user_1');
+    expect(res).toEqual({ message: 'Like agregado', isLikedByMe: true, likesCount: 6 });
+    expect(mockAddStardust).not.toHaveBeenCalled();
+    expect(mockTrackMission).not.toHaveBeenCalled();
   });
 });

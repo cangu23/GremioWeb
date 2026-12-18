@@ -183,11 +183,11 @@ export default function SeasonPassCheckoutModal({
                 <Crown size={20} color="#fbbf24" />
                 <span style={{ fontWeight: 800, fontSize: '0.98rem', color: '#fff' }}>Pase Estelar VIP</span>
                 <span style={{ fontSize: '0.7rem', padding: '2px 8px', borderRadius: '12px', background: 'rgba(251, 191, 36, 0.2)', color: '#fbbf24', fontWeight: 700 }}>
-                  Más Popular
+                  +1,000 Bonus
                 </span>
               </div>
               <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '4px 0 0 28px' }}>
-                Desbloquea todas las recompensas de la fila VIP de la temporada actual.
+                Desbloquea todas las recompensas VIP de la temporada (incluidas retroactivamente las de tus niveles ya alcanzados) + 1,000 Polvo Estelar.
               </p>
             </div>
             <div style={{ textAlign: 'right' }}>

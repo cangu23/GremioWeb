@@ -20,6 +20,6 @@ router.post('/stream-xp', authenticate, GamificationController.awardStreamXp);
 
 // Admin - manual award & seed achievements
 router.post('/award-manual', authenticate, authorize(['ADMIN', 'MODERATOR', 'STAFF', 'MOD', 'OWNER'] as any), GamificationController.awardManualAchievement);
-router.post('/seed', authenticate, GamificationController.seed);
+router.post('/seed', authenticate, authorize(['ADMIN', 'STAFF', 'OWNER'] as any), GamificationController.seed);
 
 export default router;

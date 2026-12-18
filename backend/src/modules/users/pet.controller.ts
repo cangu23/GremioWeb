@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../database';
 import { ioContext } from '../../websocket/socket.server';
 import { trackMissionProgress } from '../ecosystem/missions.service';
+import { spendStardust } from '../ecosystem/stardust.service';
 
 export const feedPet = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -32,21 +33,9 @@ export const feedPet = async (req: Request, res: Response, next: NextFunction) =
       return;
     }
 
-    // Check payment: 25 Stardust per feeding
-    const FEED_COST = 25;
-    if (feeder.stardust < FEED_COST) {
-      res.status(400).json({
-        status: 'error',
-        message: `Necesitas al menos ${FEED_COST} Stardust ⭐ para alimentar a la mascota.`,
-      });
-      return;
-    }
-
-    // Deduct stardust cost from feeder
-    await prisma.user.update({
-      where: { id: feederId },
-      data: { stardust: { decrement: FEED_COST } },
-    });
+    // Check payment: 20 Stardust per feeding (atomic debit + transaction log)
+    const FEED_COST = 20;
+    await spendStardust(feederId, FEED_COST, `Alimentar mascota de @${petOwner.username}`);
 
     // Calculate pet updates
     const currentHunger = petOwner.petHunger ?? 80;

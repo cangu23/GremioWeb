@@ -163,8 +163,21 @@ export const getDailyStreak = async (req: any, res: Response) => {
   res.json({ success: true, data: result });
 };
 
-export const getCommunityChallenge = async (_req: any, res: Response) => {
-  const result = await MissionsService.getCommunityChallenge();
+export const claimDailyStreak = async (req: any, res: Response) => {
+  const userId = req.user!.id;
+  const result = await MissionsService.claimDailyStreakReward(userId);
+  res.json({ success: true, data: result });
+};
+
+export const getCommunityChallenge = async (req: any, res: Response) => {
+  const userId = req.user?.id;
+  const result = await MissionsService.getCommunityChallenge(userId);
+  res.json({ success: true, data: result });
+};
+
+export const claimCommunityChallenge = async (req: any, res: Response) => {
+  const userId = req.user!.id;
+  const result = await MissionsService.claimCommunityChallenge(userId);
   res.json({ success: true, data: result });
 };
 

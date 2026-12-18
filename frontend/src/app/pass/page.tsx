@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { apiFetch } from '@/lib/api';
 import { useToast } from '@/lib/ToastContext';
@@ -23,6 +24,9 @@ interface PassLevelItem {
   freeReward: RewardInfo | null;
   premiumReward: RewardInfo | null;
   isClaimed: boolean;
+  isFreeClaimed?: boolean;
+  isPremiumClaimed?: boolean;
+  hasPendingPremium?: boolean;
   isUnlocked: boolean;
 }
 
@@ -39,11 +43,21 @@ interface PassData {
     startsAt: string;
     endsAt: string;
   };
+  xpPerLevel?: number;
+  skipLevelCost?: number;
+  premiumCost?: number;
+  prestigeStardustPerLevel?: number;
+  prestigeDailyCap?: number;
+  pendingChests?: number;
+  pendingChestLevels?: number[];
   userPass: {
     level: number;
     xp: number;
     isPremium: boolean;
     claimedLevels: number[];
+    claimedFreeLevels?: number[];
+    claimedPremiumLevels?: number[];
+    openedChests?: number[];
   };
   tiers: TierWithLevels[];
   levels: PassLevelItem[];
@@ -81,7 +95,10 @@ interface StreakDay {
 
 interface StreakData {
   currentStreak: number;
+  cycleDay?: number;
   hasCheckedInToday: boolean;
+  canClaimToday?: boolean;
+  claimedToday?: boolean;
   days: StreakDay[];
 }
 
@@ -94,6 +111,9 @@ interface CommunityChallenge {
   completed: boolean;
   rewardStardust: number;
   rewardXp: number;
+  weekKey?: string;
+  hasClaimed?: boolean;
+  canClaim?: boolean;
 }
 
 // ─── SVG Icons ───────────────────────────────────────────────
@@ -306,9 +326,15 @@ function MysteryChestModal({
   onClose: () => void;
   rewardData: { message: string; stardustAmount?: number; xpAmount?: number; frameGranted?: string | null } | null;
 }) {
-  if (!isOpen || !rewardData) return null;
+  const [mounted, setMounted] = useState(false);
 
-  return (
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!isOpen || !rewardData || !mounted) return null;
+
+  return createPortal(
     <div style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(12px)',
@@ -395,7 +421,8 @@ function MysteryChestModal({
           ¡Aceptar Recompensas! ✦
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -593,7 +620,7 @@ function TierCard({
         <div style={{ padding: '0 20px 20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {levelsInTier.map((lvl) => {
             const isLvlActive = userLevel === lvl.level;
-            const isChestLevel = [5, 15, 25, 35, 45].includes(lvl.level);
+            const isChestLevel = lvl.freeReward?.type === 'chest' || [5, 15, 25, 35, 45].includes(lvl.level);
             return (
               <div
                 key={lvl.level}
@@ -636,8 +663,8 @@ function TierCard({
                     background: 'rgba(255,255,255,0.02)',
                     border: '1px solid rgba(255,255,255,0.04)',
                   }}>
-                    <div style={{ fontSize: '0.62rem', color: '#888', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                      Gratuito {isChestLevel && '✦ Cofre'}
+                    <div style={{ fontSize: '0.62rem', color: lvl.isFreeClaimed ? '#22c55e' : '#888', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      Gratuito {isChestLevel && '✦ Cofre'} {lvl.isFreeClaimed && '· Reclamado ✓'}
                     </div>
                     <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#ddd', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '4px' }}>
                       <span>{isChestLevel ? '✦ Cofre Misterioso Estelar' : (lvl.freeReward?.label?.replace(/\s*[⭐✨🌟🌸]\s*/g, '') || '—')}</span>
@@ -669,7 +696,7 @@ function TierCard({
                 </div>
 
                 {/* Claim Button */}
-                <div style={{ minWidth: '100px', textAlign: 'right' }}>
+                <div style={{ minWidth: '115px', textAlign: 'right' }}>
                   {lvl.isClaimed ? (
                     <span style={{
                       fontSize: '0.72rem', color: '#22c55e', fontWeight: 700,
@@ -683,10 +710,14 @@ function TierCard({
                       onClick={(e) => { e.stopPropagation(); onClaim(lvl.level); }}
                       style={{
                         padding: '8px 14px', borderRadius: '8px', border: 'none',
-                        background: tier.gradient,
+                        background: lvl.hasPendingPremium
+                          ? 'linear-gradient(135deg, #fbbf24, #f59e0b)'
+                          : tier.gradient,
                         color: '#000', fontWeight: 800, fontSize: '0.75rem',
                         cursor: 'pointer',
-                        boxShadow: `0 0 15px ${tier.glowColor}`,
+                        boxShadow: lvl.hasPendingPremium
+                          ? '0 0 15px rgba(251, 191, 36, 0.45)'
+                          : `0 0 15px ${tier.glowColor}`,
                         display: 'inline-flex', alignItems: 'center', gap: '4px',
                         transition: 'transform 0.15s',
                         opacity: claimingLevel === lvl.level ? 0.6 : 1,
@@ -695,7 +726,7 @@ function TierCard({
                       onMouseLeave={e => { e.currentTarget.style.transform = 'scale(1)'; }}
                     >
                       <SparkleSvg size={12} color="#000" />
-                      Reclamar
+                      {lvl.hasPendingPremium ? 'Reclamar VIP' : 'Reclamar'}
                     </button>
                   ) : (
                     <span style={{ fontSize: '0.72rem', color: '#444', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
@@ -729,8 +760,10 @@ export default function StellarPassPage() {
   const [claimingLevel, setClaimingLevel] = useState<number | null>(null);
   const [claimingMissionId, setClaimingMissionId] = useState<string | null>(null);
   const [claimingAll, setClaimingAll] = useState(false);
-  const [buyingPremium, setBuyingPremium] = useState(false);
   const [skippingLevel, setSkippingLevel] = useState(false);
+  const [openingChest, setOpeningChest] = useState(false);
+  const [claimingStreak, setClaimingStreak] = useState(false);
+  const [claimingWeekly, setClaimingWeekly] = useState(false);
 
   // Chest lootbox modal state
   const [chestModalOpen, setChestModalOpen] = useState(false);
@@ -738,6 +771,7 @@ export default function StellarPassPage() {
 
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
   const [creatorRef, setCreatorRef] = useState<string>('');
+  const [pendingRefModal, setPendingRefModal] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -745,10 +779,20 @@ export default function StellarPassPage() {
       const ref = params.get('ref') || params.get('creator');
       if (ref) {
         setCreatorRef(ref.toUpperCase().replace(/[^A-Z0-9_]/g, ''));
-        setCheckoutModalOpen(true);
+        setPendingRefModal(true);
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (!pendingRefModal || !data) return;
+    setPendingRefModal(false);
+    if (data.userPass?.isPremium) {
+      showToast('Ya tienes el Pase Estelar Premium activo en esta temporada.', 'info');
+    } else {
+      setCheckoutModalOpen(true);
+    }
+  }, [pendingRefModal, data, showToast]);
 
   // FOMO Countdown Timer to UTC Midnight & Season End
   const [timeToReset, setTimeToReset] = useState<string>('');
@@ -854,22 +898,20 @@ export default function StellarPassPage() {
   const handleClaim = async (levelNumber: number) => {
     setClaimingLevel(levelNumber);
     try {
-      // Check if it's a lootbox level
-      const isChest = [5, 15, 25, 35, 45].includes(levelNumber);
-
       const res = await apiFetch('/ecosystem/pass/claim', {
         method: 'POST',
         body: JSON.stringify({ level: levelNumber }),
       });
 
       triggerConfettiBurst();
+      window.dispatchEvent(new Event('stardust-updated'));
 
-      if (isChest) {
-        // Trigger lootbox open
+      if (res?.data?.chestUnlocked) {
         const chestRes = await apiFetch('/ecosystem/chest/open', { method: 'POST' });
         if (chestRes?.data) {
           setChestReward(chestRes.data);
           setChestModalOpen(true);
+          window.dispatchEvent(new Event('stardust-updated'));
         }
       } else {
         showToast(res.data?.message || '¡Recompensa reclamada!', 'success');
@@ -883,12 +925,39 @@ export default function StellarPassPage() {
     }
   };
 
+  const handleOpenPendingChest = async () => {
+    setOpeningChest(true);
+    try {
+      const chestRes = await apiFetch('/ecosystem/chest/open', { method: 'POST' });
+      if (chestRes?.data) {
+        triggerConfettiBurst();
+        setChestReward(chestRes.data);
+        setChestModalOpen(true);
+        window.dispatchEvent(new Event('stardust-updated'));
+      }
+      await loadPass();
+    } catch (err: any) {
+      showToast(err?.message || 'No se pudo abrir el cofre misterioso', 'error');
+    } finally {
+      setOpeningChest(false);
+    }
+  };
+
   const handleClaimAllPass = async () => {
     setClaimingAll(true);
     try {
       const res = await apiFetch('/ecosystem/pass/claim-all', { method: 'POST' });
       triggerConfettiBurst();
-      showToast(res.data?.message || '¡Todas las recompensas del pase fueron reclamadas!', 'success');
+      window.dispatchEvent(new Event('stardust-updated'));
+      const chests = Number(res?.data?.pendingChests || 0);
+      if (chests > 0) {
+        showToast(
+          `${res.data?.message || '¡Recompensas reclamadas!'} Abre tus ${chests} cofre(s) con el botón 🎁`,
+          'success'
+        );
+      } else {
+        showToast(res.data?.message || '¡Todas las recompensas del pase fueron reclamadas!', 'success');
+      }
       await loadPass();
     } catch (err: any) {
       showToast(err?.message || 'No hay recompensas pendientes', 'info');
@@ -903,6 +972,7 @@ export default function StellarPassPage() {
       const res = await apiFetch(`/ecosystem/missions/${missionId}/claim`, { method: 'POST' });
       triggerConfettiBurst();
       showToast(res.data?.message || '¡Misión reclamada!', 'success');
+      window.dispatchEvent(new Event('stardust-updated'));
       await loadMissions();
       await loadPass();
       await loadStreak();
@@ -919,6 +989,7 @@ export default function StellarPassPage() {
       const res = await apiFetch('/ecosystem/missions/claim-all', { method: 'POST' });
       triggerConfettiBurst();
       showToast(res.data?.message || '¡Todas las misiones fueron reclamadas!', 'success');
+      window.dispatchEvent(new Event('stardust-updated'));
       await loadMissions();
       await loadPass();
       await loadStreak();
@@ -929,30 +1000,50 @@ export default function StellarPassPage() {
     }
   };
 
-  const handleBuyPremiumWithStardust = async () => {
-    if (!window.confirm('¿Deseas activar el Pase Estelar Premium VIP por 2,500 ⭐ Polvo Estelar para la temporada activa?')) {
-      return;
-    }
-    setBuyingPremium(true);
+  const handleClaimStreak = async () => {
+    setClaimingStreak(true);
     try {
-      const res = await apiFetch('/ecosystem/pass/buy-premium', { method: 'POST' });
+      const res = await apiFetch('/ecosystem/streak/claim', { method: 'POST' });
       triggerConfettiBurst();
-      showToast(res.data?.message || '¡Pase Premium VIP activado!', 'success');
+      showToast(res?.data?.message || '¡Recompensa de racha reclamada!', 'success');
       window.dispatchEvent(new Event('stardust-updated'));
+      await loadStreak();
       await loadPass();
     } catch (err: any) {
-      showToast(err?.message || 'No se pudo comprar el Pase Premium. Verifica que tengas al menos 2,500 ⭐ Polvo Estelar.', 'error');
+      showToast(err?.message || 'No se pudo reclamar la racha de hoy', 'error');
     } finally {
-      setBuyingPremium(false);
+      setClaimingStreak(false);
+    }
+  };
+
+  const handleClaimCommunityChallenge = async () => {
+    setClaimingWeekly(true);
+    try {
+      const res = await apiFetch('/ecosystem/community-challenge/claim', { method: 'POST' });
+      triggerConfettiBurst();
+      showToast(res?.data?.message || '¡Recompensa del desafío semanal reclamada!', 'success');
+      window.dispatchEvent(new Event('stardust-updated'));
+      await loadCommunityChallenge();
+      await loadPass();
+    } catch (err: any) {
+      showToast(err?.message || 'No se pudo reclamar el desafío semanal', 'error');
+    } finally {
+      setClaimingWeekly(false);
     }
   };
 
   const handleSkipLevelWithStardust = async () => {
+    const cost = data?.skipLevelCost || 600;
+    const targetLvl = Math.min(50, (data?.userPass.level || 1) + 1);
+    if (!window.confirm(`¿Gastar ${cost.toLocaleString()} ⭐ Polvo Estelar para avanzar al Nivel ${targetLvl} del Pase Estelar?`)) {
+      return;
+    }
     setSkippingLevel(true);
     try {
       const res = await apiFetch('/ecosystem/pass/skip-level', { method: 'POST' });
       triggerConfettiBurst();
       showToast(res.data?.message || '¡Nivel avanzado con éxito!', 'success');
+      window.dispatchEvent(new Event('stardust-updated'));
       await loadPass();
     } catch (err: any) {
       showToast(err?.message || 'Error al saltar nivel', 'error');
@@ -965,16 +1056,34 @@ export default function StellarPassPage() {
     setExpandedTiers(prev => ({ ...prev, [tierId]: !prev[tierId] }));
   };
 
+  const handleCopyInviteLink = async () => {
+    const inviteUrl = `${window.location.origin}/register?ref=${encodeURIComponent(user?.username || 'gremio')}`;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      showToast('✦ ¡Enlace de invitación copiado! Compártelo para completar la misión.', 'success');
+    } catch {
+      showToast(`Tu enlace de invitación: ${inviteUrl}`, 'info');
+    }
+  };
+
   const getMissionActionInfo = (action: string) => {
     switch (action) {
       case 'POST_CREATE':
         return { label: 'Crear Publicación', href: '/', instruction: 'Publica un post, historia o clip en el muro principal de la comunidad.' };
       case 'COMMENT_CREATE':
-        return { label: 'Ir al Feed y Comentar', href: '/', instruction: 'Entra a las publicaciones de otros miembros y deja al menos 3 comentarios.' };
+        return { label: 'Ir al Feed y Comentar', href: '/', instruction: 'Entra a cualquier publicación del feed y deja 1 comentario.' };
       case 'POST_LIKE':
-        return { label: 'Reaccionar en el Feed', href: '/', instruction: 'Dale me gusta (reacciona con estrellas) a 10 publicaciones o comentarios.' };
+        return { label: 'Reaccionar en el Feed', href: '/', instruction: 'Dale me gusta a 3 publicaciones distintas en el feed.' };
       case 'VTUBER_VISIT':
-        return { label: 'Explorar VTubers', href: '/vtubers', instruction: 'Visita y explora el perfil de cualquier VTuber de la plataforma.' };
+        return { label: 'Explorar VTubers', href: '/vtubers', instruction: 'Visita el perfil de cualquier VTuber o Streamer de la comunidad.' };
+      case 'PET_FEED':
+        return { label: 'Ir al Feed / Mascotas', href: '/', instruction: 'Visita un perfil con mascota (o el tuyo) y aliméntala.' };
+      case 'SHOP_VISIT':
+        return { label: 'Visitar Tienda', href: '/shop', instruction: 'Explora los cosméticos disponibles en la Tienda Estelar.' };
+      case 'USER_FOLLOW':
+        return { label: 'Explorar Creadores', href: '/vtubers', instruction: 'Descubre y sigue a un creador o miembro de la comunidad.' };
+      case 'INVITE_FRIEND':
+        return { label: 'Copiar Enlace de Invitación', href: null, isInvite: true, instruction: 'Comparte tu enlace de registro; se completa cuando tu amigo selle su inscripción.' };
       case 'EVENT_JOIN':
         return { label: 'Ver Eventos y Constelaciones', href: '/events', instruction: 'Únete a un evento activo o explora un canal de Constelaciones.' };
       case 'DAILY_LOGIN':
@@ -1009,6 +1118,17 @@ export default function StellarPassPage() {
           isOpen={chestModalOpen}
           onClose={() => setChestModalOpen(false)}
           rewardData={chestReward}
+        />
+
+        {/* Season Pass Checkout Modal (PayPal $3.99 / Boost $7.99 / Código de Creador / Stardust) */}
+        <SeasonPassCheckoutModal
+          isOpen={checkoutModalOpen}
+          onClose={() => setCheckoutModalOpen(false)}
+          initialCreatorCode={creatorRef}
+          onSuccessStardust={() => {
+            window.dispatchEvent(new Event('stardust-updated'));
+            loadPass();
+          }}
         />
 
         {/* ──────────────────────── HERO BANNER ──────────────────────── */}
@@ -1106,8 +1226,7 @@ export default function StellarPassPage() {
 
             {!data?.userPass.isPremium ? (
               <button
-                disabled={buyingPremium}
-                onClick={handleBuyPremiumWithStardust}
+                onClick={() => setCheckoutModalOpen(true)}
                 style={{
                   padding: '10px 18px', borderRadius: '16px', border: 'none',
                   background: 'linear-gradient(135deg, #fbbf24, #f59e0b)',
@@ -1117,7 +1236,7 @@ export default function StellarPassPage() {
                 }}
               >
                 <SparkleSvg size={14} color="#000" />
-                <span>Activar Premium VIP (2,500 ⭐)</span>
+                <span>Activar Premium VIP ($3.99 o 2,500 ★)</span>
               </button>
             ) : (
               <div style={{
@@ -1199,6 +1318,25 @@ export default function StellarPassPage() {
 
           {/* Action Buttons */}
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            {/* Open Pending Mystery Chests Button */}
+            {(data?.pendingChests || 0) > 0 && (
+              <button
+                disabled={openingChest}
+                onClick={handleOpenPendingChest}
+                style={{
+                  padding: '10px 18px', borderRadius: '14px', border: '1px solid rgba(251, 191, 36, 0.6)',
+                  background: 'linear-gradient(135deg, rgba(251, 191, 36, 0.25), rgba(168, 85, 247, 0.25))',
+                  color: '#fde68a', fontWeight: 900, fontSize: '0.84rem',
+                  cursor: openingChest ? 'wait' : 'pointer',
+                  boxShadow: '0 0 20px rgba(251, 191, 36, 0.35)',
+                  display: 'flex', alignItems: 'center', gap: '6px',
+                }}
+              >
+                <span>🎁</span>
+                <span>{openingChest ? 'Abriendo...' : `Abrir Cofre Misterioso (${data?.pendingChests})`}</span>
+              </button>
+            )}
+
             {/* Skip Level Button */}
             <button
               disabled={skippingLevel || (data?.userPass.level || 1) >= 50}
@@ -1207,10 +1345,12 @@ export default function StellarPassPage() {
                 padding: '10px 16px', borderRadius: '14px',
                 background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)',
                 color: '#38bdf8', fontWeight: 800, fontSize: '0.82rem',
-                cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px',
+                cursor: (data?.userPass.level || 1) >= 50 ? 'not-allowed' : 'pointer',
+                opacity: (data?.userPass.level || 1) >= 50 ? 0.5 : 1,
+                display: 'flex', alignItems: 'center', gap: '6px',
               }}
             >
-              <ZapIcon size={14} color="#38bdf8" /> Saltar Nivel (150 Stardust)
+              <ZapIcon size={14} color="#38bdf8" /> Saltar Nivel ({data?.skipLevelCost || 600} Stardust)
             </button>
 
             {/* Claim All Button */}
@@ -1363,7 +1503,7 @@ export default function StellarPassPage() {
               </div>
 
               {tierProgress && (
-                <div style={{ flex: 1, maxWidth: '280px', margin: '0 12px' }}>
+                <div style={{ flex: 1, minWidth: '220px', maxWidth: '340px', margin: '0 12px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
                     <span style={{ fontSize: '0.7rem', color: tierProgress.currentTier.color, fontWeight: 700 }}>
                       {tierProgress.currentTier.name}
@@ -1387,6 +1527,31 @@ export default function StellarPassPage() {
                       boxShadow: `0 0 8px ${tierProgress.currentTier.glowColor}`,
                     }} />
                   </div>
+                  {data && (
+                    <div style={{ marginTop: '8px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: '#a1a1aa', marginBottom: '4px' }}>
+                        <span>
+                          {data.userPass.level >= 50
+                            ? 'Prestigio Infinito (+20 ★ / máx. 100 ★/día)'
+                            : 'XP del Nivel Actual'}
+                        </span>
+                        <span style={{ color: '#38bdf8', fontWeight: 700 }}>
+                          {data.userPass.xp} / {data.xpPerLevel || 300} XP
+                        </span>
+                      </div>
+                      <div style={{
+                        width: '100%', height: '5px', borderRadius: '3px',
+                        background: 'rgba(56, 189, 248, 0.12)', overflow: 'hidden',
+                      }}>
+                        <div style={{
+                          height: '100%', borderRadius: '3px',
+                          width: `${Math.min(100, Math.round(((data.userPass.xp || 0) / (data.xpPerLevel || 300)) * 100))}%`,
+                          background: 'linear-gradient(90deg, #38bdf8, #a855f7)',
+                          transition: 'width 0.4s ease',
+                        }} />
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1464,8 +1629,26 @@ export default function StellarPassPage() {
                     </div>
                   </div>
 
-                  <div style={{ fontSize: '0.8rem', color: streakData.hasCheckedInToday ? '#22c55e' : '#fbbf24', fontWeight: 800 }}>
-                    {streakData.hasCheckedInToday ? 'Check-in de hoy registrado' : 'Haz tu check-in hoy'}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    {streakData.canClaimToday ? (
+                      <button
+                        disabled={claimingStreak}
+                        onClick={handleClaimStreak}
+                        style={{
+                          padding: '9px 16px', borderRadius: '12px', border: 'none',
+                          background: 'linear-gradient(135deg, #f97316, #fbbf24)',
+                          color: '#000', fontWeight: 900, fontSize: '0.82rem',
+                          cursor: claimingStreak ? 'wait' : 'pointer',
+                          boxShadow: '0 0 18px rgba(249, 115, 22, 0.45)',
+                        }}
+                      >
+                        {claimingStreak ? 'Reclamando...' : `✦ Reclamar Racha Día ${streakData.cycleDay || 1}`}
+                      </button>
+                    ) : (
+                      <div style={{ fontSize: '0.8rem', color: streakData.claimedToday ? '#22c55e' : '#fbbf24', fontWeight: 800 }}>
+                        {streakData.claimedToday ? '✓ Recompensa de hoy reclamada' : 'Haz tu check-in hoy'}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1493,7 +1676,7 @@ export default function StellarPassPage() {
                       }}
                     >
                       <span style={{ fontSize: '0.72rem', fontWeight: 800, color: d.isCurrent ? '#f97316' : '#a1a1aa' }}>
-                        DÍAS {d.day}
+                        DÍA {d.day}
                       </span>
                       <span style={{ fontSize: '1.4rem' }}>
                         {d.isChest ? '✦' : '★'}
@@ -1550,7 +1733,7 @@ export default function StellarPassPage() {
                 <div style={{
                   padding: '12px 18px', borderRadius: '16px',
                   background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.08)',
-                  textAlign: 'center',
+                  textAlign: 'center', minWidth: '170px',
                 }}>
                   <div style={{ fontSize: '0.7rem', color: '#a1a1aa', fontWeight: 700 }}>RECOMPENSA COLECTIVA</div>
                   <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#fbbf24', marginTop: '2px' }}>
@@ -1559,6 +1742,24 @@ export default function StellarPassPage() {
                   <div style={{ fontSize: '0.75rem', color: '#38bdf8', fontWeight: 700 }}>
                     +{communityChallenge.rewardXp} XP
                   </div>
+                  {communityChallenge.hasClaimed ? (
+                    <div style={{ marginTop: '8px', fontSize: '0.75rem', color: '#22c55e', fontWeight: 800 }}>
+                      ✓ Reclamado
+                    </div>
+                  ) : communityChallenge.canClaim ? (
+                    <button
+                      disabled={claimingWeekly}
+                      onClick={handleClaimCommunityChallenge}
+                      style={{
+                        marginTop: '8px', width: '100%', padding: '8px 12px', borderRadius: '10px', border: 'none',
+                        background: 'linear-gradient(135deg, #38bdf8, #a855f7)',
+                        color: '#fff', fontWeight: 800, fontSize: '0.78rem',
+                        cursor: claimingWeekly ? 'wait' : 'pointer',
+                      }}
+                    >
+                      {claimingWeekly ? 'Reclamando...' : '¡Reclamar Recompensa!'}
+                    </button>
+                  ) : null}
                 </div>
               </div>
             )}
@@ -1689,6 +1890,22 @@ export default function StellarPassPage() {
                           >
                             <SparkleSvg size={14} color="#fff" />
                             <span>¡Reclamar Recompensa!</span>
+                          </button>
+                        ) : (actionInfo as any).isInvite ? (
+                          <button
+                            onClick={handleCopyInviteLink}
+                            style={{
+                              width: '100%', padding: '10px', borderRadius: '12px',
+                              background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
+                              color: '#38bdf8', fontWeight: 800, fontSize: '0.8rem',
+                              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                              transition: 'all 0.2s',
+                            }}
+                            onMouseEnter={e => { e.currentTarget.style.background = 'rgba(56, 189, 248, 0.15)'; }}
+                            onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; }}
+                          >
+                            <span>{actionInfo.label}</span>
+                            <ArrowRight size={13} />
                           </button>
                         ) : actionInfo.href ? (
                           <button

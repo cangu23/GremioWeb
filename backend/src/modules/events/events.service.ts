@@ -42,7 +42,7 @@ export const create = async (payload: CreateEventPayload, creatorId: string, cre
     creatorId,
   });
 
-  await awardXpForAction(creatorId, 'CREATE_EVENT').catch(() => {});
+  await awardXpForAction(creatorId, 'CREATE_EVENT', { dailyLimit: 2 }).catch(() => {});
 
   return { ...event, isAttending: false };
 };
@@ -128,7 +128,9 @@ export const attend = async (eventId: string, userId: string) => {
   }
 
   await EventsRepository.createAttendee(eventId, userId);
-  await awardXpForAction(userId, 'ATTEND_EVENT').catch(() => {});
+  await awardXpForAction(userId, 'ATTEND_EVENT', {
+    dedupeKey: `ATTEND_EVENT:${userId}:${eventId}`,
+  }).catch(() => {});
   trackMissionProgress(userId, 'EVENT_JOIN').catch(() => {});
 
   // Send notification to event creator

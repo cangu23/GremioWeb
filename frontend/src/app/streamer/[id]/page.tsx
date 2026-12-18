@@ -145,7 +145,7 @@ function StreamRewardTimer({ streamerName }: { streamerName: string }) {
           })
             .then((res: any) => {
               if (res?.xpAwarded) {
-                showToast(`✦ ¡+${res.xpAwarded} XP / Stardust ganados por ver a ${streamerName}!`, 'success');
+                showToast(`✦ ¡+${res.xpAwarded} XP para tu perfil y Pase Estelar por ver a ${streamerName}!`, 'success');
                 setClaimedCount(c => c + 1);
               }
             })

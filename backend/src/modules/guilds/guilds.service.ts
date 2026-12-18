@@ -33,7 +33,7 @@ export const create = async (payload: CreateGuildPayload, creatorId: string, cre
 
   // Auto-add creator as LEADER
   await GuildsRepository.addMember(guild.id, creatorId, 'LEADER');
-  await awardXpForAction(creatorId, 'CREATE_GUILD').catch(() => {});
+  await awardXpForAction(creatorId, 'CREATE_GUILD', { dailyLimit: 1 }).catch(() => {});
   await trackMissionProgress(creatorId, 'EVENT_JOIN').catch(() => {});
 
   return { ...guild, isMember: true, myRole: 'LEADER' };
@@ -117,7 +117,9 @@ export const join = async (guildId: string, userId: string) => {
   }
 
   await GuildsRepository.addMember(guildId, userId);
-  await awardXpForAction(userId, 'JOIN_GUILD').catch(() => {});
+  await awardXpForAction(userId, 'JOIN_GUILD', {
+    dedupeKey: `JOIN_GUILD:${userId}:${guildId}`,
+  }).catch(() => {});
   await trackMissionProgress(userId, 'EVENT_JOIN').catch(() => {});
 
   // Send notification to guild leader
