@@ -2,6 +2,8 @@ import { Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import dns from 'dns/promises';
+import net from 'net';
 import { optimizeImage, isAnimatedBuffer, CropOptions } from '../../lib/media-engine';
 import { ioContext } from '../../websocket/socket.server';
 import prisma from '../../database/prisma';
@@ -278,5 +280,142 @@ export const handleUploadStatus = async (req: Request, res: Response, next: Next
     }
   } catch (err) {
     next(err);
+  }
+};
+
+// ─── SSRF-safe authenticated image proxy (for CORS-free cropping) ───
+
+const MAX_PROXY_BYTES = 8 * 1024 * 1024; // 8MB
+
+function isPrivateOrReservedIp(ip: string): boolean {
+  const normalized = ip.toLowerCase().trim();
+  if (normalized.startsWith('::ffff:')) {
+    return isPrivateOrReservedIp(normalized.slice(7));
+  }
+
+  const family = net.isIP(normalized);
+  if (family === 4) {
+    const parts = normalized.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => isNaN(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true; // multicast & reserved
+    return false;
+  }
+
+  if (family === 6) {
+    if (normalized === '::' || normalized === '::1') return true;
+    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true; // ULA
+    if (/^fe[89ab]/.test(normalized)) return true; // link-local
+    if (normalized.startsWith('ff')) return true; // multicast
+    return false;
+  }
+
+  return true;
+}
+
+export async function validateProxyTargetUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('URL inválida.');
+  }
+
+  const isProd = process.env.NODE_ENV === 'production';
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && !isProd)) {
+    throw new Error('Solo se permiten enlaces HTTPS válidos.');
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new Error('Host no permitido.');
+  }
+
+  if (net.isIP(host)) {
+    if (isPrivateOrReservedIp(host)) {
+      throw new Error('Dirección IP no permitida.');
+    }
+    return parsed;
+  }
+
+  const records = await dns.lookup(host, { all: true });
+  if (!records || records.length === 0) {
+    throw new Error('No se pudo resolver el dominio de la imagen.');
+  }
+  for (const record of records) {
+    if (isPrivateOrReservedIp(record.address)) {
+      throw new Error('El destino resuelve a una dirección privada no permitida.');
+    }
+  }
+
+  return parsed;
+}
+
+export const handleProxyImage = async (req: Request, res: Response) => {
+  const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  if (!rawUrl) {
+    res.status(400).json({ status: 'error', message: 'Falta el parámetro url.' });
+    return;
+  }
+
+  let targetUrl: URL;
+  try {
+    targetUrl = await validateProxyTargetUrl(rawUrl);
+  } catch (err) {
+    res.status(400).json({ status: 'error', message: err instanceof Error ? err.message : 'URL no permitida.' });
+    return;
+  }
+
+  try {
+    const upstream = await fetch(targetUrl.toString(), {
+      method: 'GET',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(12_000),
+      headers: {
+        Accept: 'image/*,*/*;q=0.8',
+        'User-Agent': 'GremioEstelar-MediaProxy/1.0',
+      },
+    });
+
+    if (upstream.url && upstream.url !== targetUrl.toString()) {
+      await validateProxyTargetUrl(upstream.url);
+    }
+
+    if (!upstream.ok) {
+      res.status(502).json({ status: 'error', message: `No se pudo descargar la imagen (${upstream.status}).` });
+      return;
+    }
+
+    const contentType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!contentType.startsWith('image/')) {
+      res.status(415).json({ status: 'error', message: 'El enlace no apunta a una imagen válida.' });
+      return;
+    }
+
+    const contentLength = Number(upstream.headers.get('content-length') || 0);
+    if (contentLength > MAX_PROXY_BYTES) {
+      res.status(413).json({ status: 'error', message: 'La imagen supera el límite permitido (8MB).' });
+      return;
+    }
+
+    const arrayBuf = await upstream.arrayBuffer();
+    if (arrayBuf.byteLength > MAX_PROXY_BYTES) {
+      res.status(413).json({ status: 'error', message: 'La imagen supera el límite permitido (8MB).' });
+      return;
+    }
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(Buffer.from(arrayBuf));
+  } catch (err) {
+    res.status(502).json({
+      status: 'error',
+      message: err instanceof Error ? `Error al obtener la imagen: ${err.message}` : 'Error al obtener la imagen.',
+    });
   }
 };

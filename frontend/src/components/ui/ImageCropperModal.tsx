@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import type { CropMetadata } from '@/lib/hooks/useSocketMedia';
+import { getAccessToken } from '@/lib/api';
 
 export type { CropMetadata };
 
@@ -12,8 +13,18 @@ interface ImageCropperModalProps {
   cropType: 'avatar' | 'banner' | 'free';
   title?: string;
   isGif?: boolean;
-  onCropComplete: (croppedBlob: Blob, cropMeta?: CropMetadata) => void;
+  onCropComplete: (croppedBlob: Blob, cropMeta?: CropMetadata) => void | Promise<void>;
   onClose: () => void;
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality?: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob), mime, quality);
+    } catch {
+      resolve(null);
+    }
+  });
 }
 
 export default function ImageCropperModal({
@@ -34,10 +45,14 @@ export default function ImageCropperModal({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [processing, setProcessing] = useState(false);
+  const [loadingImage, setLoadingImage] = useState(false);
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [loadError, setLoadError] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
 
   const imageRef = useRef<HTMLImageElement | null>(null);
+  const proxyObjectUrlRef = useRef<string | null>(null);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const panStartRef = useRef({ x: 0, y: 0 });
 
@@ -77,36 +92,102 @@ export default function ImageCropperModal({
   const outW = cropType === 'banner' ? 1200 : cropType === 'avatar' ? 512 : 900;
   const outH = cropType === 'banner' ? 400 : cropType === 'avatar' ? 512 : 600;
 
-  // Reset transforms and load image natural dimensions
+  // Reset transforms and load an untainted image (direct CORS first, authenticated proxy fallback for remote URLs)
   useEffect(() => {
-    if (!imageSrc) return;
+    if (!isOpen || !imageSrc) return;
+    let cancelled = false;
+
+    const cleanupProxyUrl = () => {
+      if (proxyObjectUrlRef.current) {
+        URL.revokeObjectURL(proxyObjectUrlRef.current);
+        proxyObjectUrlRef.current = null;
+      }
+    };
+
+    cleanupProxyUrl();
     setZoom(1);
     setRotation(0);
     setFlipH(false);
     setFlipV(false);
     setPan({ x: 0, y: 0 });
     setLoadError(false);
+    setActionError(null);
+    setProcessing(false);
+    setLoadingImage(true);
     setNaturalSize({ w: 0, h: 0 });
+    imageRef.current = null;
+    setResolvedSrc(imageSrc);
 
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      imageRef.current = img;
-      setNaturalSize({ w: img.naturalWidth || outW, h: img.naturalHeight || outH });
+    const isLocalSource = imageSrc.startsWith('blob:') || imageSrc.startsWith('data:');
+
+    const loadHtmlImage = (src: string, withCors: boolean) =>
+      new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        if (withCors) img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Image load failed'));
+        img.src = src;
+      });
+
+    (async () => {
+      try {
+        if (isLocalSource) {
+          const img = await loadHtmlImage(imageSrc, false);
+          if (cancelled) return;
+          imageRef.current = img;
+          setResolvedSrc(imageSrc);
+          setNaturalSize({ w: img.naturalWidth || outW, h: img.naturalHeight || outH });
+          setLoadingImage(false);
+          return;
+        }
+
+        // Remote URL: try direct CORS first so canvas stays untainted
+        try {
+          const img = await loadHtmlImage(imageSrc, true);
+          if (cancelled) return;
+          imageRef.current = img;
+          setResolvedSrc(imageSrc);
+          setNaturalSize({ w: img.naturalWidth || outW, h: img.naturalHeight || outH });
+          setLoadingImage(false);
+          return;
+        } catch {
+          // Fallback to authenticated backend image proxy to avoid CORS canvas tainting
+          const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || '/api';
+          const token = getAccessToken();
+          const res = await fetch(`${baseUrl}/uploads/proxy?url=${encodeURIComponent(imageSrc)}`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            credentials: 'include',
+          });
+          if (!res.ok) {
+            throw new Error(`Proxy HTTP ${res.status}`);
+          }
+          const blob = await res.blob();
+          const objectUrl = URL.createObjectURL(blob);
+          if (cancelled) {
+            URL.revokeObjectURL(objectUrl);
+            return;
+          }
+          proxyObjectUrlRef.current = objectUrl;
+          const img = await loadHtmlImage(objectUrl, false);
+          if (cancelled) return;
+          imageRef.current = img;
+          setResolvedSrc(objectUrl);
+          setNaturalSize({ w: img.naturalWidth || outW, h: img.naturalHeight || outH });
+          setLoadingImage(false);
+        }
+      } catch {
+        if (!cancelled) {
+          setLoadingImage(false);
+          setLoadError(true);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      cleanupProxyUrl();
     };
-    img.onerror = () => {
-      const fallbackImg = new Image();
-      fallbackImg.onload = () => {
-        imageRef.current = fallbackImg;
-        setNaturalSize({ w: fallbackImg.naturalWidth || outW, h: fallbackImg.naturalHeight || outH });
-      };
-      fallbackImg.onerror = () => {
-        setLoadError(true);
-      };
-      fallbackImg.src = imageSrc;
-    };
-    img.src = imageSrc;
-  }, [imageSrc, cropType, outW, outH]);
+  }, [isOpen, imageSrc, cropType, outW, outH]);
 
   // Compute cover base dimensions accounting for 90°/270° rotation
   const isSwapped = rotation % 180 !== 0;
@@ -143,6 +224,7 @@ export default function ImageCropperModal({
 
   // Dragging / Pan handling
   const handleMouseDown = (e: React.MouseEvent | React.TouchEvent) => {
+    if (processing) return;
     setIsDragging(true);
     const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
     const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
@@ -151,7 +233,7 @@ export default function ImageCropperModal({
   };
 
   const handleMouseMove = (e: React.MouseEvent | React.TouchEvent) => {
-    if (!isDragging) return;
+    if (!isDragging || processing) return;
     const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
     const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
     const dx = clientX - dragStartRef.current.x;
@@ -162,6 +244,7 @@ export default function ImageCropperModal({
   const handleMouseUp = () => setIsDragging(false);
 
   const handleWheel = (e: React.WheelEvent) => {
+    if (processing) return;
     e.preventDefault();
     setZoom((prev) => {
       const next = e.deltaY < 0 ? Math.min(prev + 0.12, 3.5) : Math.max(prev - 0.12, 0.75);
@@ -196,23 +279,34 @@ export default function ImageCropperModal({
 
   // Preserve animated GIF and optionally apply non-destructive crop metadata on backend/media-engine
   const handleGifSubmit = async (withCrop: boolean) => {
-    if (!imageSrc) return;
+    const activeUrl = resolvedSrc || imageSrc;
+    if (!activeUrl) return;
+    setActionError(null);
     setProcessing(true);
     try {
-      const res = await fetch(imageSrc);
+      const res = await fetch(activeUrl);
+      if (!res.ok) {
+        throw new Error('No se pudo leer el archivo GIF. Intenta subirlo nuevamente desde tu dispositivo.');
+      }
       const blob = await res.blob();
       const gifBlob = new Blob([blob], { type: 'image/gif' });
       const meta = withCrop ? computeCropMetadata() : undefined;
-      setProcessing(false);
-      onCropComplete(gifBlob, meta);
-    } catch {
+      await onCropComplete(gifBlob, meta);
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'No se pudo guardar el ajuste del GIF. Intenta subirlo desde tu dispositivo.'
+      );
+    } finally {
       setProcessing(false);
     }
   };
 
-  // Export cropped static WebP image matching the exact preview math
+  // Export cropped static WebP (with PNG fallback) matching the exact preview math
   const handleExportStatic = async () => {
     if (!imageSrc) return;
+    setActionError(null);
     setProcessing(true);
     try {
       const img = imageRef.current;
@@ -221,15 +315,14 @@ export default function ImageCropperModal({
           await handleGifSubmit(false);
           return;
         }
-        setProcessing(false);
-        return;
+        throw new Error('La imagen aún está cargando o no pudo procesarse. Vuelve a intentarlo.');
       }
 
       const exportCanvas = document.createElement('canvas');
       exportCanvas.width = outW;
       exportCanvas.height = outH;
       const ctx = exportCanvas.getContext('2d');
-      if (!ctx) throw new Error('No 2D context');
+      if (!ctx) throw new Error('No se pudo inicializar el editor gráfico.');
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
@@ -248,17 +341,22 @@ export default function ImageCropperModal({
       ctx.drawImage(img, -unrotW / 2, -unrotH / 2, unrotW, unrotH);
       ctx.restore();
 
-      exportCanvas.toBlob(
-        (blob) => {
-          setProcessing(false);
-          if (blob) {
-            onCropComplete(blob, computeCropMetadata());
-          }
-        },
-        'image/webp',
-        0.92
+      let blob = await canvasToBlob(exportCanvas, 'image/webp', 0.92);
+      if (!blob) {
+        blob = await canvasToBlob(exportCanvas, 'image/png');
+      }
+      if (!blob) {
+        throw new Error('No se pudo exportar la imagen recortada por restricciones del navegador (CORS). Intenta subir la imagen desde tu dispositivo.');
+      }
+
+      await onCropComplete(blob, computeCropMetadata());
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'No se pudo guardar el recorte. Intenta subir la imagen desde tu dispositivo.'
       );
-    } catch {
+    } finally {
       setProcessing(false);
     }
   };
@@ -267,10 +365,13 @@ export default function ImageCropperModal({
 
   const imgCssW = isSwapped ? baseH : baseW;
   const imgCssH = isSwapped ? baseW : baseH;
+  const previewSrc = resolvedSrc || imageSrc;
 
   return createPortal(
     <div
-      onClick={onClose}
+      onClick={() => {
+        if (!processing) onClose();
+      }}
       style={{
         position: 'fixed',
         inset: 0,
@@ -348,6 +449,7 @@ export default function ImageCropperModal({
           </div>
           <button
             type="button"
+            disabled={processing}
             onClick={onClose}
             aria-label="Cerrar editor"
             style={{
@@ -357,7 +459,8 @@ export default function ImageCropperModal({
               borderRadius: '50%',
               width: '34px',
               height: '34px',
-              cursor: 'pointer',
+              cursor: processing ? 'not-allowed' : 'pointer',
+              opacity: processing ? 0.5 : 1,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -407,7 +510,7 @@ export default function ImageCropperModal({
             alignItems: 'center',
             justifyContent: 'center',
             position: 'relative',
-            cursor: isDragging ? 'grabbing' : 'grab',
+            cursor: processing ? 'wait' : isDragging ? 'grabbing' : 'grab',
             userSelect: 'none',
             minHeight: cropType === 'banner' ? '230px' : '340px',
             overflow: 'hidden',
@@ -415,59 +518,86 @@ export default function ImageCropperModal({
           }}
         >
           {loadError ? (
-            <div style={{ textAlign: 'center', color: '#f87171', fontSize: '0.85rem', padding: '20px' }}>
-              No se pudo cargar la imagen para editar (posible bloqueo CORS del enlace externo).
+            <div style={{ textAlign: 'center', color: '#fca5a5', fontSize: '0.85rem', padding: '20px', maxWidth: '380px', lineHeight: 1.55 }}>
+              No se pudo cargar la imagen para editarla (el enlace externo bloquea el acceso). Prueba subir el archivo nuevamente desde tu dispositivo.
             </div>
           ) : (
-            <div
-              style={{
-                width: `${frameWidth}px`,
-                height: `${frameHeight}px`,
-                borderRadius: cropType === 'avatar' ? '50%' : '14px',
-                border: '2px solid rgba(167, 139, 250, 0.9)',
-                boxShadow: '0 0 0 9999px rgba(5, 5, 12, 0.72), 0 0 24px rgba(139, 92, 246, 0.35)',
-                position: 'relative',
-                overflow: 'hidden',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                pointerEvents: 'none',
-                zIndex: 2,
-              }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={imageSrc}
-                alt="Vista previa de recorte"
-                draggable={false}
-                style={{
-                  width: `${imgCssW}px`,
-                  height: `${imgCssH}px`,
-                  maxWidth: 'none',
-                  maxHeight: 'none',
-                  objectFit: 'fill',
-                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg) scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})`,
-                  transition: isDragging ? 'none' : 'transform 0.08s ease-out',
-                  pointerEvents: 'none',
-                  userSelect: 'none',
-                  flexShrink: 0,
-                }}
-              />
-
-              {/* Subtle rule-of-thirds guide grid */}
+            <>
+              {loadingImage && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: 'rgba(9, 9, 19, 0.55)',
+                    zIndex: 5,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <span
+                    style={{
+                      width: '28px',
+                      height: '28px',
+                      border: '2.5px solid rgba(255,255,255,0.16)',
+                      borderTopColor: 'var(--primary)',
+                      borderRadius: '50%',
+                      animation: 'spin 0.8s linear infinite',
+                    }}
+                  />
+                </div>
+              )}
               <div
                 style={{
-                  position: 'absolute',
-                  inset: 0,
-                  backgroundImage:
-                    'linear-gradient(to right, rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.1) 1px, transparent 1px)',
-                  backgroundSize: '33.33% 33.33%',
-                  opacity: isDragging ? 0.65 : 0.25,
-                  transition: 'opacity 0.2s',
+                  width: `${frameWidth}px`,
+                  height: `${frameHeight}px`,
+                  borderRadius: cropType === 'avatar' ? '50%' : '14px',
+                  border: '2px solid rgba(167, 139, 250, 0.9)',
+                  boxShadow: '0 0 0 9999px rgba(5, 5, 12, 0.72), 0 0 24px rgba(139, 92, 246, 0.35)',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                   pointerEvents: 'none',
+                  zIndex: 2,
                 }}
-              />
-            </div>
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previewSrc}
+                  alt="Vista previa de recorte"
+                  draggable={false}
+                  style={{
+                    width: `${imgCssW}px`,
+                    height: `${imgCssH}px`,
+                    maxWidth: 'none',
+                    maxHeight: 'none',
+                    objectFit: 'fill',
+                    transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg) scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})`,
+                    transition: isDragging ? 'none' : 'transform 0.08s ease-out',
+                    pointerEvents: 'none',
+                    userSelect: 'none',
+                    flexShrink: 0,
+                  }}
+                />
+
+                {/* Subtle rule-of-thirds guide grid */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    backgroundImage:
+                      'linear-gradient(to right, rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.1) 1px, transparent 1px)',
+                    backgroundSize: '33.33% 33.33%',
+                    opacity: isDragging ? 0.65 : 0.25,
+                    transition: 'opacity 0.2s',
+                    pointerEvents: 'none',
+                  }}
+                />
+              </div>
+            </>
           )}
         </div>
 
@@ -477,6 +607,7 @@ export default function ImageCropperModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <button
               type="button"
+              disabled={processing}
               onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
               style={miniZoomBtnStyle}
               title="Alejar"
@@ -489,11 +620,13 @@ export default function ImageCropperModal({
               max="3.5"
               step="0.05"
               value={zoom}
+              disabled={processing}
               onChange={(e) => setZoom(parseFloat(e.target.value))}
               style={{ flex: 1, accentColor: 'var(--primary)', cursor: 'pointer' }}
             />
             <button
               type="button"
+              disabled={processing}
               onClick={() => setZoom((z) => Math.min(3.5, Number((z + 0.15).toFixed(2))))}
               style={miniZoomBtnStyle}
               title="Acercar"
@@ -509,6 +642,7 @@ export default function ImageCropperModal({
           <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
+              disabled={processing}
               onClick={() => setRotation((prev) => (prev + 270) % 360)}
               style={actionBtnStyle}
               title="Rotar 90° a la izquierda"
@@ -517,6 +651,7 @@ export default function ImageCropperModal({
             </button>
             <button
               type="button"
+              disabled={processing}
               onClick={() => setRotation((prev) => (prev + 90) % 360)}
               style={actionBtnStyle}
               title="Rotar 90° a la derecha"
@@ -525,6 +660,7 @@ export default function ImageCropperModal({
             </button>
             <button
               type="button"
+              disabled={processing}
               onClick={() => setFlipH((prev) => !prev)}
               style={{
                 ...actionBtnStyle,
@@ -537,6 +673,7 @@ export default function ImageCropperModal({
             </button>
             <button
               type="button"
+              disabled={processing}
               onClick={() => setFlipV((prev) => !prev)}
               style={{
                 ...actionBtnStyle,
@@ -549,6 +686,7 @@ export default function ImageCropperModal({
             </button>
             <button
               type="button"
+              disabled={processing}
               onClick={() => {
                 setZoom(1);
                 setRotation(0);
@@ -563,6 +701,25 @@ export default function ImageCropperModal({
             </button>
           </div>
 
+          {/* Inline Error Alert */}
+          {actionError && (
+            <div
+              role="alert"
+              style={{
+                padding: '10px 14px',
+                borderRadius: '10px',
+                background: 'rgba(239, 68, 68, 0.14)',
+                border: '1px solid rgba(239, 68, 68, 0.4)',
+                color: '#fca5a5',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                lineHeight: 1.45,
+              }}
+            >
+              {actionError}
+            </div>
+          )}
+
           {/* FOOTER ACTIONS */}
           <div
             style={{
@@ -576,6 +733,7 @@ export default function ImageCropperModal({
           >
             <button
               type="button"
+              disabled={processing}
               onClick={onClose}
               style={{
                 padding: '10px 16px',
@@ -583,7 +741,8 @@ export default function ImageCropperModal({
                 border: '1px solid rgba(255,255,255,0.14)',
                 background: 'transparent',
                 color: '#cbd5e1',
-                cursor: 'pointer',
+                cursor: processing ? 'not-allowed' : 'pointer',
+                opacity: processing ? 0.5 : 1,
                 fontSize: '0.84rem',
                 fontWeight: 600,
               }}
@@ -596,14 +755,14 @@ export default function ImageCropperModal({
                 <button
                   type="button"
                   onClick={() => handleGifSubmit(false)}
-                  disabled={processing}
+                  disabled={processing || loadingImage}
                   style={{
                     padding: '10px 14px',
                     borderRadius: '10px',
                     border: '1px solid rgba(255,255,255,0.16)',
                     background: 'rgba(255,255,255,0.06)',
                     color: '#e2e8f0',
-                    cursor: processing ? 'wait' : 'pointer',
+                    cursor: processing || loadingImage ? 'wait' : 'pointer',
                     fontSize: '0.82rem',
                     fontWeight: 600,
                   }}
@@ -613,14 +772,14 @@ export default function ImageCropperModal({
                 <button
                   type="button"
                   onClick={handleExportStatic}
-                  disabled={processing || loadError}
+                  disabled={processing || loadingImage || loadError}
                   style={{
                     padding: '10px 14px',
                     borderRadius: '10px',
                     border: '1px solid rgba(255,255,255,0.16)',
                     background: 'rgba(255,255,255,0.06)',
                     color: '#e2e8f0',
-                    cursor: processing ? 'wait' : 'pointer',
+                    cursor: processing || loadingImage ? 'wait' : 'pointer',
                     fontSize: '0.82rem',
                     fontWeight: 600,
                   }}
@@ -630,27 +789,42 @@ export default function ImageCropperModal({
                 <button
                   type="button"
                   onClick={() => handleGifSubmit(true)}
-                  disabled={processing}
+                  disabled={processing || loadingImage}
                   style={{
                     padding: '10px 18px',
                     borderRadius: '10px',
                     border: 'none',
                     background: 'linear-gradient(135deg, #ec4899, #8b5cf6)',
                     color: '#fff',
-                    cursor: processing ? 'wait' : 'pointer',
+                    cursor: processing || loadingImage ? 'wait' : 'pointer',
                     fontSize: '0.86rem',
                     fontWeight: 800,
                     boxShadow: '0 4px 16px rgba(236,72,153,0.35)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
                   }}
                 >
-                  {processing ? 'Procesando...' : '✦ Aplicar ajuste (GIF)'}
+                  {processing && (
+                    <span
+                      style={{
+                        width: '14px',
+                        height: '14px',
+                        border: '2px solid rgba(255,255,255,0.35)',
+                        borderTopColor: '#fff',
+                        borderRadius: '50%',
+                        animation: 'spin 0.8s linear infinite',
+                      }}
+                    />
+                  )}
+                  {processing ? 'Guardando y aplicando...' : '✦ Aplicar ajuste (GIF)'}
                 </button>
               </>
             ) : (
               <button
                 type="button"
                 onClick={handleExportStatic}
-                disabled={processing || loadError}
+                disabled={processing || loadingImage || loadError}
                 className="btn"
                 style={{
                   padding: '10px 22px',
@@ -659,9 +833,24 @@ export default function ImageCropperModal({
                   fontWeight: 700,
                   background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
                   color: '#fff',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
                 }}
               >
-                {processing ? 'Guardando...' : 'Guardar y Aplicar'}
+                {processing && (
+                  <span
+                    style={{
+                      width: '14px',
+                      height: '14px',
+                      border: '2px solid rgba(255,255,255,0.35)',
+                      borderTopColor: '#fff',
+                      borderRadius: '50%',
+                      animation: 'spin 0.8s linear infinite',
+                    }}
+                  />
+                )}
+                {processing ? 'Guardando y aplicando...' : 'Guardar y Aplicar'}
               </button>
             )}
           </div>

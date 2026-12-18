@@ -256,7 +256,6 @@ export default function CreatorProfileStudio({ mode }: CreatorProfileStudioProps
   };
 
   const handleCropComplete = async (croppedBlob: Blob, cropMeta?: CropMetadata) => {
-    setCropperOpen(false);
     const type = cropperType;
     const setUploading = type === 'avatar' ? setUploadingAvatar : setUploadingBanner;
     const setUrl = type === 'avatar' ? setAvatarUrl : setBannerUrl;
@@ -269,12 +268,24 @@ export default function CreatorProfileStudio({ mode }: CreatorProfileStudioProps
       const croppedFile = new File([croppedBlob], `${type}_${Date.now()}.${ext}`, { type: mimeType });
       const url = await uploadAndWait(croppedFile, `/uploads/${type}`, { crop: cropMeta });
       setUrl(url);
+
+      // Persistir inmediatamente en el perfil del creador para confirmar el guardado real
+      const endpoint = mode === 'vtuber' ? '/users/me' : '/streamers/me';
+      await apiFetch(endpoint, {
+        method: 'PATCH',
+        body: JSON.stringify(type === 'avatar' ? { avatarUrl: url } : { bannerUrl: url }),
+      });
+
+      window.dispatchEvent(new Event('user-refetched'));
+      setCropperOpen(false);
       showToast(
-        `${type === 'avatar' ? 'Foto de perfil' : 'Banner'} ${isGif ? 'ajustado y actualizado (GIF animado)' : 'recortado y actualizado'}`,
+        `✓ ${type === 'avatar' ? 'Foto de perfil guardada y aplicada' : 'Banner guardado y aplicado'}${isGif ? ' (GIF animado)' : ''}`,
         'success'
       );
     } catch (err: unknown) {
-      showToast(`Error: ${err instanceof Error ? err.message : 'Error al subir la imagen'}`, 'error');
+      const msg = err instanceof Error ? err.message : 'Error al subir o guardar la imagen';
+      showToast(`Error: ${msg}`, 'error');
+      throw err instanceof Error ? err : new Error(msg);
     } finally {
       setUploading(false);
     }

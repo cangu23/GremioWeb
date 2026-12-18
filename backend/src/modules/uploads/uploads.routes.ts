@@ -31,4 +31,7 @@ router.post('/pet', authenticate, UploadsController.uploadImage, UploadsControll
 // Upload general image / GIF (requires auth)
 router.post('/image', authenticate, UploadsController.uploadImage, UploadsController.handleUploadGeneralImage);
 
+// Authenticated SSRF-safe proxy to load remote avatars/banners into cropper canvas without CORS taint
+router.get('/proxy', authenticate, UploadsController.handleProxyImage);
+
 export default router;
