@@ -4,7 +4,7 @@
   left: 50%;
   transform: translateX(-50%);
   width: calc(100% - 32px);
-  max-width: none;
+  max-width: 1480px;
   height: 56px;
   display: flex;
   align-items: center;
