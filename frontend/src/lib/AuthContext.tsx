@@ -183,9 +183,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     loadUser();
 
-    // ── 3. Proactive keep-alive refresh (cada 45 min y al volver a la pestaña) ──
+    // ── 3. Proactive keep-alive refresh (cada 45 min solo en pestaña visible, y al volver a la pestaña) ──
     const keepAliveInterval = setInterval(() => {
-      if (getCachedUser() || getStoredRefreshToken()) {
+      if (document.visibilityState === 'visible' && (getCachedUser() || getStoredRefreshToken())) {
         refreshAuth();
       }
     }, 45 * 60 * 1000);

@@ -13,6 +13,7 @@ import Image from 'next/image';
 import nextDynamic from 'next/dynamic';
 
 const MediaLightbox = nextDynamic(() => import('@/components/posts/MediaLightbox'), { ssr: false });
+import ProfileGalleryGrid from '@/components/profile/ProfileGalleryGrid';
 import { useToast } from '@/lib/ToastContext';
 import { hasAnyRole } from '@gremio-estelar/shared';
 import FriendButton from '@/components/social/FriendButton';
@@ -308,6 +309,8 @@ function VtuberPublicProfile() {
   const [followers, setFollowers] = useState<SocialUser[]>([]);
   const [following, setFollowing] = useState<SocialUser[]>([]);
   const [galleryImage, setGalleryImage] = useState<string | null>(null);
+  const [galleryLightboxIndex, setGalleryLightboxIndex] = useState<number | null>(null);
+  const [activeContentTab, setActiveContentTab] = useState<'posts' | 'gallery'>('posts');
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -1198,29 +1201,92 @@ function VtuberPublicProfile() {
             )}
           </div>
 
-          {/* ═══ RIGHT COLUMN — SCHEDULE & POSTS FEED ═══ */}
-          <div>
+          {/* ═══ RIGHT COLUMN — SCHEDULE & TABS (POSTS / GALLERY) ═══ */}
+          <div style={{ minWidth: 0 }}>
             <VTuberWeeklyScheduleGrid vtuber={vtuber} isLive={isLive} />
 
             <div style={{
               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              marginBottom: '16px',
+              marginBottom: '18px', gap: '12px', flexWrap: 'wrap',
             }}>
-              <h3 style={{
-                fontSize: '1.15rem', fontWeight: 700,
-                display: 'flex', alignItems: 'center', gap: '8px',
-              }}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                Publicaciones
-              </h3>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '5px',
+                  borderRadius: '14px',
+                  background: 'rgba(15, 16, 28, 0.72)',
+                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                }}
+              >
+                {([
+                  { id: 'posts' as const, label: 'Publicaciones', count: posts.length },
+                  { id: 'gallery' as const, label: 'Galería', count: mediaPosts.length },
+                ]).map((tab) => {
+                  const active = activeContentTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveContentTab(tab.id)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '7px',
+                        padding: '8px 14px',
+                        borderRadius: '10px',
+                        border: active ? `1px solid ${themeColor}` : '1px solid transparent',
+                        background: active ? `color-mix(in srgb, ${themeColor} 22%, rgba(255,255,255,0.03))` : 'transparent',
+                        color: active ? '#fff' : 'var(--text-muted)',
+                        fontSize: '0.86rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        transition: 'all 0.2s ease',
+                      }}
+                    >
+                      {tab.id === 'gallery' && <IconImage size={15} />}
+                      <span>{tab.label}</span>
+                      <span
+                        style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 800,
+                          padding: '1px 7px',
+                          borderRadius: '999px',
+                          background: active ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.06)',
+                          color: active ? '#fff' : 'var(--text-muted)',
+                        }}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
               <Link href={`/feed?user=${profile.id}`} style={{
-                fontSize: '0.85rem', color: 'var(--primary)', fontWeight: 600,
+                fontSize: '0.84rem', color: themeColor, fontWeight: 600, whiteSpace: 'nowrap',
               }}>
                 Ver todas →
               </Link>
             </div>
 
-            {postsLoading ? (
+            {activeContentTab === 'gallery' ? (
+              <ProfileGalleryGrid
+                posts={mediaPosts}
+                loading={mediaPostsLoading}
+                themeColor={themeColor}
+                emptyText={
+                  isOwnProfile
+                    ? 'Aún no has subido imágenes o videos en tus publicaciones.'
+                    : `${displayName} aún no tiene elementos en su galería.`
+                }
+                onSelectImage={(url, idx) => {
+                  setGalleryLightboxIndex(idx);
+                  setGalleryImage(url);
+                }}
+              />
+            ) : postsLoading ? (
               <div className="glass" style={{ padding: '40px', textAlign: 'center', borderRadius: '16px' }}>
                 <span style={{
                   width: '20px', height: '20px',
@@ -1299,7 +1365,13 @@ function VtuberPublicProfile() {
                     )}
 
                     {post.mediaUrl && (
-                      <div style={{ borderRadius: '10px', overflow: 'hidden', marginBottom: '10px', background: 'rgba(0,0,0,0.3)' }}>
+                      <div
+                        onClick={() => {
+                          setGalleryLightboxIndex(null);
+                          setGalleryImage(post.mediaUrl!);
+                        }}
+                        style={{ borderRadius: '10px', overflow: 'hidden', marginBottom: '10px', background: 'rgba(0,0,0,0.3)', cursor: 'pointer' }}
+                      >
                         <Image src={post.mediaUrl} alt="" width={0} height={0} sizes="100vw" unoptimized
                           style={{ width: '100%', maxHeight: '550px', objectFit: 'contain', display: 'block' }} />
                       </div>
@@ -1330,79 +1402,6 @@ function VtuberPublicProfile() {
             )}
           </div>
         </div>
-
-        {/* ═══════════════════ GALLERY ═══════════════════ */}
-        {(mediaPosts.length > 0 || mediaPostsLoading) && (
-          <div style={{ marginTop: '40px' }}>
-            <SectionTitle icon={<IconImage size={16} />}>
-              Galería
-            </SectionTitle>
-
-            {mediaPostsLoading ? (
-              <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
-                <span style={{
-                  width: '20px', height: '20px',
-                  border: '2px solid rgba(255,255,255,0.1)',
-                  borderTopColor: 'var(--primary)',
-                  borderRadius: '50%',
-                  animation: 'spin 0.8s linear infinite',
-                  display: 'inline-block',
-                }} />
-              </div>
-            ) : (
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
-                gap: '12px',
-              }}>
-                {mediaPosts.map((post) => (
-                  <div
-                    key={post.id}
-                    onClick={() => setGalleryImage(post.mediaUrl!)}
-                    style={{
-                      position: 'relative',
-                      aspectRatio: '1',
-                      borderRadius: '12px',
-                      overflow: 'hidden',
-                      cursor: 'pointer',
-                      border: '1px solid var(--glass-border)',
-                      transition: 'all 0.3s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.transform = 'scale(1.03)';
-                      e.currentTarget.style.boxShadow = '0 8px 30px rgba(138,43,226,0.25)';
-                      e.currentTarget.style.borderColor = 'var(--primary)';
-                      const overlay = e.currentTarget.querySelector('.g-overlay') as HTMLElement;
-                      if (overlay) overlay.style.opacity = '1';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.transform = 'scale(1)';
-                      e.currentTarget.style.boxShadow = 'none';
-                      e.currentTarget.style.borderColor = 'var(--glass-border)';
-                      const overlay = e.currentTarget.querySelector('.g-overlay') as HTMLElement;
-                      if (overlay) overlay.style.opacity = '0';
-                    }}
-                  >
-                    <Image src={post.mediaUrl!} alt="" fill
-                      sizes="(max-width: 768px) 50vw, 25vw" unoptimized
-                      style={{ objectFit: 'cover' }} />
-                    <div className="g-overlay" style={{
-                      position: 'absolute', inset: 0,
-                      background: 'rgba(0,0,0,0.3)',
-                      opacity: 0,
-                      transition: 'opacity 0.3s ease',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      color: 'white', fontSize: '1.2rem', fontWeight: 600,
-                      pointerEvents: 'none',
-                    }}>
-                      <ZoomIn size={22} color="white" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* ═══════════════════ GALLERY LIGHTBOX ═══════════════════ */}
@@ -1410,7 +1409,12 @@ function VtuberPublicProfile() {
         <MediaLightbox
           src={galleryImage}
           alt="Galería"
-          onClose={() => setGalleryImage(null)}
+          items={galleryLightboxIndex !== null ? mediaPosts.map((p) => p.mediaUrl!).filter(Boolean) : undefined}
+          initialIndex={galleryLightboxIndex ?? 0}
+          onClose={() => {
+            setGalleryImage(null);
+            setGalleryLightboxIndex(null);
+          }}
         />
       )}
 

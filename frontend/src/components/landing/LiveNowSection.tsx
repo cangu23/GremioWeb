@@ -72,11 +72,12 @@ export default function LiveNowSection() {
   useEffect(() => {
     if (!visible) return;
     const interval = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
         const data = await apiFetch('/vtubers/live', {});
         setLiveVtubers(data);
       } catch { /* ignore */ }
-    }, 60000);
+    }, 180000);
     return () => clearInterval(interval);
   }, [visible]);
 

@@ -127,16 +127,27 @@ function useNavbarState(user: { id: string } | null, isLoading: boolean) {
     // insignia nunca se llegaba a fetchear hasta cambiar de user.
   }, [user, isLoading]);
 
-  // Notification count: polling + real-time socket + custom refresh event
+  // Notification count: socket real-time + 5-min fallback only when tab is visible
   // Only runs when user is logged in
   useEffect(() => {
     if (isLoading || !user) { setUnreadCount(0); return; }
 
+    let lastFetchedAt = 0;
     const fetchUnread = async () => {
+      lastFetchedAt = Date.now();
       try { const data = await apiFetch('/notifications/unread-count', {}); setUnreadCount(data.count); } catch { }
     };
     fetchUnread();
-    const interval = setInterval(fetchUnread, 120000); // Cada 2 minutos
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchUnread();
+    }, 300000); // Cada 5 min solo en pestaña visible (Socket.IO entrega en tiempo real)
+
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastFetchedAt > 60000) {
+        fetchUnread();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisible);
 
     // Listen for custom event dispatched when user reads notifications on /notifications page
     const handleNotifsRead = () => setTimeout(fetchUnread, 300);
@@ -161,21 +172,33 @@ function useNavbarState(user: { id: string } | null, isLoading: boolean) {
 
     return () => {
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisible);
       window.removeEventListener('notifications-read', handleNotifsRead);
       if (sock) sock.off(NOTIFICATION_EVENTS.NEW, handleNewNotif);
     };
   }, [user, showToast, isLoading]);
 
-  // DM unread count: fetch + real-time via socket
+  // DM unread count: socket real-time + 5-min fallback only when tab is visible
   // Only runs when user is logged in
   useEffect(() => {
     if (isLoading || !user) { setDmUnreadCount(0); return; }
 
+    let lastDmFetchedAt = 0;
     const fetchDmUnread = async () => {
+      lastDmFetchedAt = Date.now();
       try { const data = await apiFetch('/dm/unread-count', {}); setDmUnreadCount(data.count || 0); } catch { }
     };
     fetchDmUnread();
-    const interval = setInterval(fetchDmUnread, 15000);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchDmUnread();
+    }, 300000); // Cada 5 min solo en pestaña visible (Socket.IO entrega al instante)
+
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastDmFetchedAt > 60000) {
+        fetchDmUnread();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisible);
 
     const handleDmRead = () => {
       fetchDmUnread();
@@ -200,6 +223,7 @@ function useNavbarState(user: { id: string } | null, isLoading: boolean) {
 
     return () => {
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisible);
       window.removeEventListener('dm-read', handleDmRead);
       if (sock) sock.off(DM_EVENTS.MESSAGE, handleNewDm);
     };

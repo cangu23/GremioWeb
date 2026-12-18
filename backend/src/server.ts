@@ -44,11 +44,15 @@ startBotSentinel();
 
 // Seed achievements in DB
 seedAchievements().catch((err) => log.error({ err }, 'Error seeding achievements'));
-// Expiración periódica de suscripciones e insignias (cada hora)
+// Expiración periódica de suscripciones e insignias (cada 6 horas por defecto para permitir scale-to-zero en Neon)
+const EXPIRATION_CHECK_INTERVAL_MS = Math.max(
+  60 * 60 * 1000,
+  Number(process.env.EXPIRATION_CHECK_INTERVAL_MS) || 6 * 60 * 60 * 1000
+);
 expireOutdatedSubscriptions().catch((err) => log.error({ err }, 'Error checking expired subscriptions on startup'));
 const expirationTimer = setInterval(() => {
   expireOutdatedSubscriptions().catch((err) => log.error({ err }, 'Error in periodic expiration check'));
-}, 60 * 60 * 1000);
+}, EXPIRATION_CHECK_INTERVAL_MS);
 expirationTimer.unref();
 
 

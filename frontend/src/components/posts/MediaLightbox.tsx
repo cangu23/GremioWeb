@@ -7,6 +7,8 @@ interface MediaLightboxProps {
   src: string;
   alt?: string;
   isVideo?: boolean;
+  items?: string[];
+  initialIndex?: number;
   onClose: () => void;
 }
 
@@ -14,10 +16,29 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 3.5;
 const ZOOM_STEP = 0.25;
 
-export default function MediaLightbox({ src, alt = 'Media preview', isVideo = false, onClose }: MediaLightboxProps) {
-  const resolvedIsVideo = Boolean(isVideo) || /\.(mp4|webm|ogg|mov)($|\?)/i.test(src);
+const VIDEO_PATTERN = /\.(mp4|webm|ogg|mov)($|\?)/i;
+
+export default function MediaLightbox({
+  src,
+  alt = 'Media preview',
+  isVideo = false,
+  items,
+  initialIndex,
+  onClose,
+}: MediaLightboxProps) {
+  const hasGallery = Boolean(items && items.length > 1);
+
+  const resolveInitialIndex = useCallback(() => {
+    if (!items || items.length === 0) return 0;
+    if (typeof initialIndex === 'number' && initialIndex >= 0 && initialIndex < items.length) {
+      return initialIndex;
+    }
+    const found = items.indexOf(src);
+    return found >= 0 ? found : 0;
+  }, [items, initialIndex, src]);
 
   const [mounted, setMounted] = useState(false);
+  const [activeIndex, setActiveIndex] = useState<number>(resolveInitialIndex);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -35,6 +56,13 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
     setMounted(true);
   }, []);
 
+  useEffect(() => {
+    setActiveIndex(resolveInitialIndex());
+  }, [resolveInitialIndex]);
+
+  const activeSrc = items && items.length > 0 ? items[activeIndex] || src : src;
+  const resolvedIsVideo = (Boolean(isVideo) && activeSrc === src) || VIDEO_PATTERN.test(activeSrc);
+
   // Reset viewer state cleanly whenever the active media changes
   useEffect(() => {
     setZoom(1);
@@ -48,7 +76,7 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
     } else {
       setLoaded(false);
     }
-  }, [src]);
+  }, [activeSrc]);
 
   const resetZoom = useCallback(() => {
     setZoom(1);
@@ -56,22 +84,36 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
   }, []);
 
   const handleZoomIn = useCallback(() => {
-    setZoom(prev => Math.min(Number((prev + ZOOM_STEP).toFixed(2)), MAX_ZOOM));
+    setZoom((prev) => Math.min(Number((prev + ZOOM_STEP).toFixed(2)), MAX_ZOOM));
   }, []);
 
   const handleZoomOut = useCallback(() => {
-    setZoom(prev => {
+    setZoom((prev) => {
       const next = Math.max(Number((prev - ZOOM_STEP).toFixed(2)), MIN_ZOOM);
       if (next <= MIN_ZOOM) setPan({ x: 0, y: 0 });
       return next;
     });
   }, []);
 
+  const handlePrev = useCallback(() => {
+    if (!items || items.length < 2) return;
+    setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
+  }, [items]);
+
+  const handleNext = useCallback(() => {
+    if (!items || items.length < 2) return;
+    setActiveIndex((prev) => (prev + 1) % items.length);
+  }, [items]);
+
   // Keyboard navigation & ESC
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
+      } else if (e.key === 'ArrowLeft' && hasGallery) {
+        handlePrev();
+      } else if (e.key === 'ArrowRight' && hasGallery) {
+        handleNext();
       } else if (e.key === '+' || e.key === '=') {
         handleZoomIn();
       } else if (e.key === '-') {
@@ -87,7 +129,7 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = prevOverflow || 'unset';
     };
-  }, [onClose, handleZoomIn, handleZoomOut, resetZoom]);
+  }, [onClose, handleZoomIn, handleZoomOut, resetZoom, handlePrev, handleNext, hasGallery]);
 
   // Wheel zoom for images
   const handleWheel = (e: React.WheelEvent) => {
@@ -209,9 +251,15 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
       onMouseLeave={handleMouseUp}
       style={{
         position: 'fixed',
-        inset: 0,
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
         width: '100vw',
         height: '100dvh',
+        margin: 0,
+        transform: 'none',
+        boxSizing: 'border-box',
         backgroundColor: 'rgba(5, 6, 14, 0.92)',
         backdropFilter: 'blur(16px)',
         WebkitBackdropFilter: 'blur(16px)',
@@ -220,7 +268,7 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '64px 16px 52px',
+        padding: '68px 16px 52px',
         userSelect: 'none',
         animation: 'fadeIn 0.2s ease-out',
         touchAction: zoom > 1 ? 'none' : 'auto',
@@ -230,7 +278,7 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          position: 'absolute',
+          position: 'fixed',
           top: '16px',
           left: '50%',
           transform: 'translateX(-50%)',
@@ -243,10 +291,27 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
           borderRadius: '30px',
           padding: '6px 12px',
           boxShadow: '0 8px 32px rgba(0,0,0,0.6)',
-          zIndex: 100000,
+          zIndex: 100002,
           maxWidth: 'calc(100vw - 24px)',
         }}
       >
+        {hasGallery && items && (
+          <>
+            <span
+              style={{
+                fontSize: '0.76rem',
+                fontWeight: 700,
+                color: 'rgba(255,255,255,0.85)',
+                padding: '0 8px',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {activeIndex + 1} / {items.length}
+            </span>
+            <div style={{ width: '1px', height: '16px', background: 'rgba(255,255,255,0.15)', margin: '0 2px' }} />
+          </>
+        )}
+
         {!resolvedIsVideo && (
           <>
             <button
@@ -340,7 +405,7 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
 
         {/* Open Original */}
         <a
-          href={src}
+          href={activeSrc}
           target="_blank"
           rel="noopener noreferrer"
           style={{
@@ -390,7 +455,80 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
         </button>
       </div>
 
-      {/* ===== MEDIA CONTAINER (no stopPropagation so clicking blurred backdrop closes) ===== */}
+      {/* ===== PREV / NEXT GALLERY ARROWS ===== */}
+      {hasGallery && (
+        <>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handlePrev();
+            }}
+            aria-label="Imagen anterior"
+            title="Anterior (←)"
+            style={{
+              position: 'fixed',
+              left: '16px',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              width: '44px',
+              height: '44px',
+              borderRadius: '50%',
+              background: 'rgba(18, 19, 34, 0.78)',
+              backdropFilter: 'blur(12px)',
+              border: '1px solid rgba(255, 255, 255, 0.18)',
+              color: '#fff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              zIndex: 100001,
+              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.55)',
+              transition: 'background 0.2s, transform 0.2s',
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleNext();
+            }}
+            aria-label="Imagen siguiente"
+            title="Siguiente (→)"
+            style={{
+              position: 'fixed',
+              right: '16px',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              width: '44px',
+              height: '44px',
+              borderRadius: '50%',
+              background: 'rgba(18, 19, 34, 0.78)',
+              backdropFilter: 'blur(12px)',
+              border: '1px solid rgba(255, 255, 255, 0.18)',
+              color: '#fff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              zIndex: 100001,
+              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.55)',
+              transition: 'background 0.2s, transform 0.2s',
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
+        </>
+      )}
+
+      {/* ===== MEDIA STAGE ===== */}
       <div
         onMouseDown={handleMouseDown}
         onDoubleClick={handleDoubleClick}
@@ -399,8 +537,10 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
         onTouchEnd={handleTouchEnd}
         style={{
           position: 'relative',
+          flex: '1 1 auto',
+          minHeight: 0,
+          minWidth: 0,
           width: '100%',
-          height: '100%',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -435,13 +575,13 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
 
         {resolvedIsVideo ? (
           <video
-            src={src}
+            src={activeSrc}
             controls
             autoPlay
             onClick={(e) => e.stopPropagation()}
             style={{
-              maxWidth: 'min(92vw, 1280px)',
-              maxHeight: 'calc(100dvh - 140px)',
+              maxWidth: 'min(90vw, 1280px)',
+              maxHeight: 'calc(100dvh - 150px)',
               width: 'auto',
               height: 'auto',
               objectFit: 'contain',
@@ -463,14 +603,19 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
             }}
           >
             <p style={{ fontSize: '0.92rem', marginBottom: '10px', fontWeight: 600 }}>No se pudo cargar la imagen</p>
-            <a href={src} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary, #8b5cf6)', fontSize: '0.84rem', textDecoration: 'underline', fontWeight: 700 }}>
+            <a
+              href={activeSrc}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: 'var(--primary, #8b5cf6)', fontSize: '0.84rem', textDecoration: 'underline', fontWeight: 700 }}
+            >
               Abrir archivo original ↗
             </a>
           </div>
         ) : (
           <img
             ref={imgRef}
-            src={src}
+            src={activeSrc}
             alt={alt}
             draggable={false}
             onClick={(e) => e.stopPropagation()}
@@ -484,8 +629,8 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
               zIndex: 1,
               width: 'auto',
               height: 'auto',
-              maxWidth: 'min(92vw, 1280px)',
-              maxHeight: 'calc(100dvh - 140px)',
+              maxWidth: 'min(90vw, 1280px)',
+              maxHeight: 'calc(100dvh - 150px)',
               objectFit: 'contain',
               borderRadius: '12px',
               boxShadow: '0 24px 70px rgba(0, 0, 0, 0.72)',
@@ -506,8 +651,10 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          position: 'absolute',
+          position: 'fixed',
           bottom: '14px',
+          left: '50%',
+          transform: 'translateX(-50%)',
           color: 'rgba(255,255,255,0.52)',
           fontSize: '0.75rem',
           display: 'flex',
@@ -516,12 +663,21 @@ export default function MediaLightbox({ src, alt = 'Media preview', isVideo = fa
           justifyContent: 'center',
           padding: '0 16px',
           textAlign: 'center',
+          maxWidth: 'calc(100vw - 24px)',
+          zIndex: 100002,
         }}
       >
-        <span>{resolvedIsVideo ? 'Clic fuera o Esc para cerrar' : 'Doble toque / Rueda para zoom • Clic fuera para cerrar'}</span>
+        <span>
+          {resolvedIsVideo
+            ? hasGallery
+              ? 'Flechas ← → para navegar • Clic fuera o Esc para cerrar'
+              : 'Clic fuera o Esc para cerrar'
+            : hasGallery
+              ? 'Flechas ← → para navegar • Doble toque / Rueda para zoom • Esc para cerrar'
+              : 'Doble toque / Rueda para zoom • Clic fuera para cerrar'}
+        </span>
       </div>
     </div>,
     document.body
   );
 }
-

@@ -6,19 +6,25 @@ const router = Router();
 
 const startTime = Date.now();
 
-// Health check endpoint
+// Health check endpoint (zero-DB by default so Render pings let Neon scale to zero).
+// Pass ?db=1 or ?deep=1 to actively probe PostgreSQL connectivity.
 router.get('/health', async (req: Request, res: Response) => {
-  let dbStatus = 'ok';
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-  } catch {
-    dbStatus = 'unreachable';
+  const probeDb = req.query.db === '1' || req.query.deep === '1';
+  let dbStatus: 'ok' | 'unreachable' | 'lazy' = 'lazy';
+
+  if (probeDb) {
+    dbStatus = 'ok';
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+    } catch {
+      dbStatus = 'unreachable';
+    }
   }
 
   const memoryUsage = process.memoryUsage();
 
   res.json({
-    status: dbStatus === 'ok' ? 'healthy' : 'degraded',
+    status: dbStatus === 'unreachable' ? 'degraded' : 'healthy',
     timestamp: new Date().toISOString(),
     uptimeSeconds: Math.floor((Date.now() - startTime) / 1000),
     database: dbStatus,

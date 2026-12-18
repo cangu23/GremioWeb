@@ -148,8 +148,9 @@ function HomeContent() {
 
     fetchSidebarData();
 
-    // Poll live VTubers & Streamers every 60s for real-time updates
+    // Poll live VTubers & Streamers every 3 min only while tab is visible (backend caches for 60s)
     const livePollInterval = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
         const [vtubersData, streamersData] = await Promise.allSettled([
           apiFetch('/vtubers/live', {}),
@@ -162,7 +163,7 @@ function HomeContent() {
           setLiveStreamers(streamersData.value.slice(0, 5));
         }
       } catch {}
-    }, 60000);
+    }, 180000);
 
     return () => {
       clearInterval(livePollInterval);
