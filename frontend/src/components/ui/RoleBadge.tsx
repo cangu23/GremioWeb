@@ -187,7 +187,7 @@ const ROLE_CONFIGS: Record<string, {
   IconComponent: React.ComponentType<{ size?: number }>;
 }> = {
   OWNER: {
-    label: 'PROPIETARIO',
+    label: 'OWNER',
     bg: 'linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(245, 158, 11, 0.35))',
     border: 'rgba(245, 158, 11, 0.7)',
     color: '#fbbf24',

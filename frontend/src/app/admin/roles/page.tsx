@@ -20,7 +20,7 @@ interface CustomRoleConfig {
 }
 
 const DEFAULT_ROLES: CustomRoleConfig[] = [
-  { id: 'OWNER', name: 'Owner / Propietario', color: '#ff0055', description: 'Autoridad suprema de la plataforma', priority: 1, isVisible: true, isVerified: true, isAutoAssign: false, isProtected: true },
+  { id: 'OWNER', name: 'Owner', color: '#ff0055', description: 'Autoridad suprema de la plataforma', priority: 1, isVisible: true, isVerified: true, isAutoAssign: false, isProtected: true },
   { id: 'ADMIN', name: 'Administrador', color: '#fbbf24', description: 'Gestión total del sistema y saldos', priority: 2, isVisible: true, isVerified: true, isAutoAssign: false, isProtected: true },
   { id: 'STAFF', name: 'Staff de Operaciones', color: '#10b981', description: 'Administración de eventos y comunidad', priority: 3, isVisible: true, isVerified: true, isAutoAssign: false, isProtected: false },
   { id: 'MOD', name: 'Moderador', color: '#fb7185', description: 'Control de contenidos y reportes', priority: 4, isVisible: true, isVerified: true, isAutoAssign: false, isProtected: false },
