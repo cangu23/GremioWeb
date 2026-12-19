@@ -9,7 +9,7 @@ import { useAuth } from '@/lib/AuthContext';
 import UserAvatar, { getNoteBubbleStyle } from './UserAvatar';
 import PetWidget from './PetWidget';
 import RoleBadge from './RoleBadge';
-import { getPrimaryRole, hasAnyRole, parseUserRoles, isNewUser, canUseBannerImage, canUseProfileBg, canUseProfileParticles } from '@gremio-estelar/shared';
+import { getPrimaryRole, hasAnyRole, hasExactRole, parseUserRoles, isNewUser, canUseBannerImage, canUseBannerGif, canUseProfileBg, canUseProfileParticles, isAnimatedImageUrl } from '@gremio-estelar/shared';
 
 const MediaLightbox = dynamic(() => import('@/components/posts/MediaLightbox'), { ssr: false });
 
@@ -231,8 +231,11 @@ function CardContent({
   const { user: currentUser } = useAuth();
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const isOwnProfile = currentUser?.id === profile.id;
-  const isVtubers = hasAnyRole(profile.role, ['VTUBER']) || (profile.vtuberProfile?.isApproved ?? false);
-  const isStreamer = hasAnyRole(profile.role, ['STREAMER']) || ((profile as any).streamerProfile?.isApproved ?? false);
+  const vtuber = profile.vtuberProfile && (profile.vtuberProfile as any).isApproved !== false && !(profile.vtuberProfile as any).isHidden ? profile.vtuberProfile : null;
+  const rawStreamer = (profile as any).streamerProfile;
+  const streamer = rawStreamer && rawStreamer.isApproved !== false && !rawStreamer.isHidden ? rawStreamer : null;
+  const isVtubers = hasExactRole(profile.role, ['VTUBER']) || !!vtuber;
+  const isStreamer = hasExactRole(profile.role, ['STREAMER']) || !!streamer;
   // Insignia: respeta la elección del usuario (displayedRole, ver Ajustes) — incluso si
   // eligió un rol de creador que no está en su cadena de roles pero tiene el perfil aprobado —
   // y si su rol base es USER con perfil de creador aprobado, muestra VTUBER/STREAMER.
@@ -249,8 +252,6 @@ function CardContent({
       : isStreamer
         ? 'STREAMER'
         : getPrimaryRole(profile.role, null);
-  const vtuber = profile.vtuberProfile;
-  const streamer = (profile as any).streamerProfile;
   const creator = vtuber || streamer;
   const parseItemData = (data: string | null) => {
     try { return data ? JSON.parse(data) : {}; } catch { return {}; }
@@ -284,7 +285,10 @@ function CardContent({
   const activeEquippedFrame = frameData?.gradient || frameData?.borderColor || frameData?.color || frameData?.style || (typeof equippedFrame?.item?.data === 'string' ? equippedFrame.item.data : null);
 
   const userCanBanner = canUseBannerImage((profile as any)?.plan, profile.role);
-  const rawBannerUrl = bannerData?.bannerUrl || (userCanBanner ? (profile as any).bannerUrl : null) || creator?.bannerUrl;
+  const userCanBannerGif = canUseBannerGif((profile as any)?.plan, profile.role);
+  const customCandidate = userCanBanner ? ((profile as any).bannerUrl || creator?.bannerUrl || null) : null;
+  const safeCustomBanner = customCandidate && (!isAnimatedImageUrl(customCandidate) || userCanBannerGif) ? customCandidate : null;
+  const rawBannerUrl = bannerData?.bannerUrl || safeCustomBanner;
   const bannerUrl = rawBannerUrl ? rawBannerUrl.replace(/"/g, '\\"') : null;
   const themeColor = colorData?.color || colorData?.gradient || creator?.themeColor || (profile as any).bannerColor || 'var(--primary)';
   const hasCustomBanner = !!bannerUrl || !!(profile as any).bannerColor;

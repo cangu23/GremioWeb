@@ -27,7 +27,7 @@ import { getNoteBubbleStyle } from '@/components/ui/UserAvatar';
 import PetWidget from '@/components/ui/PetWidget';
 import ProfileMusicPlayer from '@/components/ui/ProfileMusicPlayer';
 import RoleBadge from '@/components/ui/RoleBadge';
-import { parseUserRoles, getPrimaryRole, planMeetsOrExceeds, getEffectivePlan, isNewUser, canUseBannerImage, canUseProfileParticles } from '@gremio-estelar/shared';
+import { parseUserRoles, getPrimaryRole, planMeetsOrExceeds, getEffectivePlan, isNewUser, canUseBannerImage, canUseBannerGif, canUseProfileParticles, isAnimatedImageUrl } from '@gremio-estelar/shared';
 
 // ===== PROFILE MUSIC — TEMPORARILY DISABLED (flip to true to re-enable) =====
 const PROFILE_MUSIC_ENABLED = false;
@@ -306,9 +306,11 @@ function ProfileContent() {
   // El perfil público unifica vtuberProfile y streamerProfile: ambos comparten
   // la misma estructura de campos, así que el resto de la página los consume
   // de forma idéntica (avatar, banner, redes, horario, verificado, etc.).
-  const vtuber = profile.vtuberProfile || profile.streamerProfile;
-  const isVtuber = !!profile.vtuberProfile;
-  const isStreamer = !!profile.streamerProfile && !isVtuber;
+  const approvedVtuber = profile.vtuberProfile && (profile.vtuberProfile as any).isApproved !== false && !(profile.vtuberProfile as any).isHidden ? profile.vtuberProfile : null;
+  const approvedStreamer = profile.streamerProfile && (profile.streamerProfile as any).isApproved !== false && !(profile.streamerProfile as any).isHidden ? profile.streamerProfile : null;
+  const vtuber = approvedVtuber || approvedStreamer;
+  const isVtuber = !!approvedVtuber;
+  const isStreamer = !!approvedStreamer && !isVtuber;
   const editHref = isVtuber ? '/vtuber-profile' : isStreamer ? '/streamer-profile' : '/settings';
   const editLabel = isVtuber ? 'Editar Perfil VTuber' : isStreamer ? 'Editar Perfil Streamer' : 'Editar Perfil';
   const avatarUrl = profile.avatarUrl || vtuber?.avatarUrl;
@@ -341,7 +343,10 @@ function ProfileContent() {
   const activeEquippedFrame = frameData?.gradient || frameData?.style || frameData?.borderColor || frameData?.color || (typeof equippedFrame?.item?.data === 'string' ? equippedFrame.item.data : null);
 
   const userCanBanner = canUseBannerImage((profile as any)?.plan, profile.role);
-  const rawBannerUrl = bannerData?.bannerUrl || (userCanBanner ? (profile as any).bannerUrl : null) || vtuber?.bannerUrl;
+  const userCanBannerGif = canUseBannerGif((profile as any)?.plan, profile.role);
+  const customCandidate = userCanBanner ? ((profile as any).bannerUrl || vtuber?.bannerUrl || null) : null;
+  const safeCustomBanner = customCandidate && (!isAnimatedImageUrl(customCandidate) || userCanBannerGif) ? customCandidate : null;
+  const rawBannerUrl = bannerData?.bannerUrl || safeCustomBanner;
   const bannerUrl = rawBannerUrl ? rawBannerUrl.replace(/"/g, '\\"') : null;
   const themeColor = colorData?.color || vtuber?.themeColor || profile.bannerColor || 'var(--primary)';
 

@@ -1,6 +1,18 @@
 import { calculateStreak } from '../roulette/roulette.service';
 import AppError from '../../errors/AppError';
-import { attachVerified, isVerifiedEffective } from '@gremio-estelar/shared';
+import {
+  attachVerified,
+  isVerifiedEffective,
+  hasExactRole,
+  canUseBannerImage,
+  canUseBannerGif,
+  canUseAvatarGif,
+  canUseProfileBg,
+  canUseProfileParticles,
+  planMeetsOrExceeds,
+  getEffectivePlan,
+  isAnimatedImageUrl,
+} from '@gremio-estelar/shared';
 import * as SocialRepository from './social.repository';
 import * as UserRepository from '../users/user.repository';
 import * as NotificationsService from '../notifications/notifications.service';
@@ -49,8 +61,35 @@ export const unfollow = async (followerId: string, followingId: string) => {
   };
 };
 
-import { hasAnyRole } from '@gremio-estelar/shared';
 import { trackMissionProgress } from '../ecosystem/missions.service';
+
+const sanitizeCreatorProfile = <T extends Record<string, any>>(
+  creator: T | null | undefined,
+  plan: string,
+  role: string,
+  verified: boolean
+): T | null => {
+  if (!creator || !creator.isApproved || creator.isHidden) return null;
+  const canBanner = canUseBannerImage(plan, role);
+  const canBannerGif = canUseBannerGif(plan, role);
+  const canAvatarGif = canUseAvatarGif(plan, role);
+  const rawBanner = creator.bannerUrl || null;
+  const bannerUrl =
+    rawBanner && canBanner && (!isAnimatedImageUrl(rawBanner) || canBannerGif)
+      ? rawBanner
+      : null;
+  const rawAvatar = creator.avatarUrl || null;
+  const avatarUrl =
+    rawAvatar && (!isAnimatedImageUrl(rawAvatar) || canAvatarGif)
+      ? rawAvatar
+      : null;
+  return {
+    ...creator,
+    bannerUrl,
+    avatarUrl,
+    isVerified: verified || !!creator.isVerified,
+  };
+};
 
 export const getSocialProfile = async (userIdOrUsername: string, currentUserId?: string) => {
   // Resolve by ID first, then fall back to username — mention links use
@@ -71,8 +110,14 @@ export const getSocialProfile = async (userIdOrUsername: string, currentUserId?:
     throw new AppError('Usuario no encontrado.', 404);
   }
 
+  const plan = userProfile.plan || 'FREE';
+  const role = userProfile.role || 'USER';
+  const verified = isVerifiedEffective(userProfile as any);
+  const activeVtuber = sanitizeCreatorProfile(userProfile.vtuberProfile as any, plan, role, verified);
+  const activeStreamer = sanitizeCreatorProfile((userProfile as any).streamerProfile, plan, role, verified);
+
   if (currentUserId && currentUserId !== userId) {
-    if (hasAnyRole(userProfile.role, ['VTUBER', 'STREAMER']) || userProfile.vtuberProfile || (userProfile as any).streamerProfile) {
+    if (hasExactRole(role, ['VTUBER', 'STREAMER']) || !!activeVtuber || !!activeStreamer) {
       trackMissionProgress(currentUserId, 'VTUBER_VISIT').catch(() => {});
     }
   }
@@ -91,15 +136,46 @@ export const getSocialProfile = async (userIdOrUsername: string, currentUserId?:
 
   const { password, ...safeProfile } = userProfile;
 
+  // Sanitiza cosméticos dependientes de plan/rol al exponer el perfil público
+  // (no borra nada en DB; si el usuario recupera el plan, vuelven a mostrarse).
+  const canBanner = canUseBannerImage(plan, role);
+  const canBannerGif = canUseBannerGif(plan, role);
+  const canAvatarGif = canUseAvatarGif(plan, role);
+  const sanitizedBannerUrl =
+    safeProfile.bannerUrl && canBanner && (!isAnimatedImageUrl(safeProfile.bannerUrl) || canBannerGif)
+      ? safeProfile.bannerUrl
+      : null;
+  const sanitizedAvatarUrl =
+    safeProfile.avatarUrl && (!isAnimatedImageUrl(safeProfile.avatarUrl) || canAvatarGif)
+      ? safeProfile.avatarUrl
+      : null;
+  const sanitizedProfileBg =
+    safeProfile.profileBg && canUseProfileBg(plan, role, safeProfile.profileBg)
+      ? safeProfile.profileBg
+      : null;
+  const sanitizedProfileParticles = canUseProfileParticles(plan, role)
+    ? safeProfile.profileParticles
+    : null;
+  const sanitizedProfileTheme = planMeetsOrExceeds(plan, role, 'ASTRO')
+    ? safeProfile.profileTheme
+    : null;
+  const sanitizedProfileFrame =
+    safeProfile.profileFrame === 'PLAN' && getEffectivePlan(plan, role) === 'FREE'
+      ? null
+      : safeProfile.profileFrame;
+
   // Insignia azul efectiva: admin/verificado de VTuber/Streamer o verificado comprado.
-  const verified = isVerifiedEffective(userProfile as any);
-  const profile = attachVerified(safeProfile as unknown as Record<string, unknown>);
-  if (verified && profile.vtuberProfile) {
-    (profile.vtuberProfile as any).isVerified = true;
-  }
-  if (verified && (profile as any).streamerProfile) {
-    ((profile as any).streamerProfile as any).isVerified = true;
-  }
+  const profile = attachVerified({
+    ...(safeProfile as unknown as Record<string, unknown>),
+    bannerUrl: sanitizedBannerUrl,
+    avatarUrl: sanitizedAvatarUrl,
+    profileBg: sanitizedProfileBg,
+    profileParticles: sanitizedProfileParticles,
+    profileTheme: sanitizedProfileTheme,
+    profileFrame: sanitizedProfileFrame,
+    vtuberProfile: activeVtuber,
+    streamerProfile: activeStreamer,
+  });
 
   return {
     ...profile,

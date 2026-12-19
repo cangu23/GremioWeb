@@ -333,11 +333,13 @@ export const getPublicUser = async (userId: string): Promise<PublicUser> => {
   }
 
   const verified = isVerifiedEffective(userProfile as any);
-  const vtuberProfile = userProfile.vtuberProfile
-    ? ({ ...userProfile.vtuberProfile, isVerified: verified || !!userProfile.vtuberProfile.isVerified } as unknown as PublicUser['vtuberProfile'])
+  const rawVtuber = userProfile.vtuberProfile;
+  const rawStreamer = userProfile.streamerProfile;
+  const vtuberProfile = rawVtuber && rawVtuber.isApproved && !rawVtuber.isHidden
+    ? ({ ...rawVtuber, isVerified: verified || !!rawVtuber.isVerified } as unknown as PublicUser['vtuberProfile'])
     : null;
-  const streamerProfile = userProfile.streamerProfile
-    ? ({ ...userProfile.streamerProfile, isVerified: verified || !!userProfile.streamerProfile.isVerified } as unknown as PublicUser['streamerProfile'])
+  const streamerProfile = rawStreamer && rawStreamer.isApproved && !rawStreamer.isHidden
+    ? ({ ...rawStreamer, isVerified: verified || !!rawStreamer.isVerified } as unknown as PublicUser['streamerProfile'])
     : null;
 
   return {
