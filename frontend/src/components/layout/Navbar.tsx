@@ -149,8 +149,18 @@ function useNavbarState(user: { id: string } | null, isLoading: boolean) {
     };
     document.addEventListener('visibilitychange', handleVisible);
 
-    // Listen for custom event dispatched when user reads notifications on /notifications page
-    const handleNotifsRead = () => setTimeout(fetchUnread, 300);
+    // Listen for custom event dispatched when user reads notifications (optimistic delta/all + server sync)
+    const handleNotifsRead = (event: Event) => {
+      const detail = (event as CustomEvent<{ all?: boolean; delta?: number; sync?: boolean }>).detail;
+      if (detail?.all === true) {
+        setUnreadCount(0);
+      } else if (typeof detail?.delta === 'number') {
+        const delta = detail.delta;
+        setUnreadCount(prev => Math.max(0, prev + delta));
+      } else {
+        fetchUnread();
+      }
+    };
     window.addEventListener('notifications-read', handleNotifsRead);
 
     let sock: any;
@@ -462,8 +472,8 @@ function NotificationsDropdown({ unreadCount }: { unreadCount: number }) {
     if (nextOpen && user) {
       setLoading(true);
       try {
-        const data = await apiFetch('/notifications?limit=5', {});
-        setNotifs(data || []);
+        const data = await apiFetch('/notifications?limit=10', {});
+        setNotifs(Array.isArray(data) ? data : []);
       } catch {} finally {
         setLoading(false);
       }
@@ -485,44 +495,65 @@ function NotificationsDropdown({ unreadCount }: { unreadCount: number }) {
         {Icons.bell}
         {unreadCount > 0 && (
           <span style={{
-            position: 'absolute', top: '3px', right: '3px',
-            width: '8px', height: '8px', borderRadius: '50%',
-            background: 'var(--primary)', boxShadow: '0 0 6px var(--primary-glow)',
-          }} />
+            position: 'absolute', top: '2px', right: '2px',
+            minWidth: '16px', height: '16px', borderRadius: '8px',
+            background: 'var(--primary)', color: '#fff', fontSize: '0.6rem',
+            fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            padding: '0 4px', boxShadow: '0 0 6px var(--primary-glow)',
+          }}>
+            {unreadCount > 99 ? '99+' : unreadCount}
+          </span>
         )}
       </button>
 
       {open && (
         <div style={{
           position: 'absolute', top: '100%', right: 0, marginTop: '8px',
-          width: '360px', zIndex: 1000,
+          width: '380px', maxWidth: 'calc(100vw - 24px)', zIndex: 1000,
           background: 'rgba(18,15,30,0.98)', backdropFilter: 'blur(24px)', border: '1px solid rgba(168,85,247,0.25)', borderRadius: '16px',
           boxShadow: '0 12px 40px rgba(0,0,0,0.6)', padding: '12px',
           animation: 'slideDown 0.15s ease',
         }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-            <span style={{ fontWeight: 700, fontSize: '0.88rem', color: '#fff' }}>Notificaciones</span>
-            <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.08)', gap: '8px' }}>
+            <span style={{ fontWeight: 700, fontSize: '0.88rem', color: '#fff', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              Notificaciones
+              {unreadCount > 0 && (
+                <span style={{
+                  fontSize: '0.68rem', fontWeight: 700, color: '#fff',
+                  background: 'rgba(168,85,247,0.35)', border: '1px solid rgba(168,85,247,0.5)',
+                  borderRadius: '999px', padding: '1px 7px', lineHeight: 1.4,
+                }}>
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
+            </span>
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexShrink: 0 }}>
               {unreadCount > 0 && (
                 <button
                   type="button"
                   onClick={async (e) => {
                     e.stopPropagation();
+                    const prevNotifs = notifs;
+                    setNotifs(prev => prev.map(item => ({ ...item, read: true })));
+                    window.dispatchEvent(new CustomEvent('notifications-read', { detail: { all: true } }));
                     try {
                       await apiFetch('/notifications/read-all', { method: 'PUT' });
-                      setNotifs(prev => prev.map(item => ({ ...item, read: true })));
-                      window.dispatchEvent(new Event('notifications-read'));
-                    } catch {}
+                    } catch {
+                      setNotifs(prevNotifs);
+                    } finally {
+                      window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
+                    }
                   }}
                   style={{
                     background: 'none', border: 'none', color: '#38bdf8',
                     fontSize: '0.72rem', cursor: 'pointer', fontWeight: 700, padding: 0,
+                    whiteSpace: 'nowrap',
                   }}
                 >
-                  ✓ Leídas
+                  ✓ Marcar todas leídas
                 </button>
               )}
-              <Link href="/notifications" onClick={() => setOpen(false)} style={{ fontSize: '0.75rem', color: 'var(--primary)', textDecoration: 'none', fontWeight: 600 }}>
+              <Link href="/notifications" onClick={() => setOpen(false)} style={{ fontSize: '0.75rem', color: 'var(--primary)', textDecoration: 'none', fontWeight: 600, whiteSpace: 'nowrap' }}>
                 Ver todas →
               </Link>
             </div>
@@ -533,16 +564,17 @@ function NotificationsDropdown({ unreadCount }: { unreadCount: number }) {
           ) : notifs.length === 0 ? (
             <div style={{ padding: '16px 0', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>Sin notificaciones recientes</div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '420px', overflowY: 'auto', paddingRight: '2px' }}>
               {notifs.map(n => (
                 <div
                   key={n.id}
-                  onClick={() => {
+                  onClick={async () => {
                     setOpen(false);
                     if (!n.read) {
                       setNotifs(prev => prev.map(item => item.id === n.id ? { ...item, read: true } : item));
-                      apiFetch(`/notifications/${n.id}/read`, { method: 'PUT' }).catch(() => {});
-                      window.dispatchEvent(new Event('notifications-read'));
+                      window.dispatchEvent(new CustomEvent('notifications-read', { detail: { delta: -1 } }));
+                      await apiFetch(`/notifications/${n.id}/read`, { method: 'PUT' }).catch(() => {});
+                      window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
                     }
                     const isGift = n.type === 'STARDUST_RECEIVED' || n.type === 'GIFT_PLAN_RECEIVED' || n.title?.includes('Regalo') || n.title?.includes('Polvo Estelar');
                     if (isGift) {
@@ -579,7 +611,7 @@ function NotificationsDropdown({ unreadCount }: { unreadCount: number }) {
                     }
                   }}
                   style={{
-                    padding: '8px 10px', borderRadius: '10px', cursor: 'pointer',
+                    padding: '9px 10px', borderRadius: '10px', cursor: 'pointer',
                     background: n.read ? 'transparent' : 'rgba(139,92,246,0.1)',
                     border: '1px solid rgba(255,255,255,0.03)',
                     transition: 'all 0.15s',
@@ -587,12 +619,13 @@ function NotificationsDropdown({ unreadCount }: { unreadCount: number }) {
                   onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255,255,255,0.06)')}
                   onMouseLeave={e => (e.currentTarget.style.background = n.read ? 'transparent' : 'rgba(139,92,246,0.1)')}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
                     <div style={{
                       width: '32px', height: '32px', borderRadius: '50%',
                       background: n.read ? 'rgba(255,255,255,0.05)' : 'rgba(168,85,247,0.18)',
                       color: n.read ? 'var(--text-muted)' : '#c084fc',
                       display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                      marginTop: '2px',
                       border: n.read ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(168,85,247,0.35)',
                     }}>
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -600,11 +633,39 @@ function NotificationsDropdown({ unreadCount }: { unreadCount: number }) {
                       </svg>
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                        <div style={{ fontWeight: 600, fontSize: '0.82rem', color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.title}</div>
-                        {!n.read && <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#c084fc', boxShadow: '0 0 6px #c084fc', flexShrink: 0 }} />}
+                      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px' }}>
+                        <div style={{ fontWeight: 600, fontSize: '0.82rem', color: '#fff', wordBreak: 'break-word', lineHeight: 1.3 }}>{n.title}</div>
+                        {!n.read && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0, marginTop: '1px' }}>
+                            <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#c084fc', boxShadow: '0 0 6px #c084fc' }} />
+                            <button
+                              type="button"
+                              title="Marcar como leída"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                setNotifs(prev => prev.map(item => item.id === n.id ? { ...item, read: true } : item));
+                                window.dispatchEvent(new CustomEvent('notifications-read', { detail: { delta: -1 } }));
+                                try {
+                                  await apiFetch(`/notifications/${n.id}/read`, { method: 'PUT' });
+                                } catch {
+                                  setNotifs(prev => prev.map(item => item.id === n.id ? { ...item, read: false } : item));
+                                } finally {
+                                  window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
+                                }
+                              }}
+                              style={{
+                                background: 'rgba(56,189,248,0.12)', border: '1px solid rgba(56,189,248,0.3)',
+                                color: '#38bdf8', borderRadius: '6px', width: '20px', height: '20px',
+                                fontSize: '0.68rem', fontWeight: 700, cursor: 'pointer',
+                                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0,
+                              }}
+                            >
+                              ✓
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '1px' }}>{n.message}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.4, marginTop: '2px' }}>{n.message}</div>
                     </div>
                   </div>
                 </div>

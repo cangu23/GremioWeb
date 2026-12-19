@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/AuthContext';
 import { useToast } from '@/lib/ToastContext';
@@ -8,14 +8,15 @@ import { apiFetch } from '@/lib/api';
 import { FourPointStar, Sparkles, Shield, Check } from '@/components/ui/Icons';
 import { hasAnyRole } from '@gremio-estelar/shared';
 import Link from 'next/link';
+import styles from './desktop-authorize.module.css';
 
 export default function DesktopAuthorizePage() {
   return (
     <React.Suspense
       fallback={
-        <div className="min-h-[80vh] flex flex-col items-center justify-center p-6 text-center">
-          <Sparkles className="w-10 h-10 text-primary animate-spin mb-4" />
-          <p className="text-secondary text-sm">Consultando las estrellas del Gremio...</p>
+        <div className={styles.loadingState}>
+          <Sparkles size={36} className={styles.loadingIcon} />
+          <p>Consultando las estrellas del Gremio...</p>
         </div>
       }
     >
@@ -59,7 +60,7 @@ function DesktopAuthorizeContent() {
     if (!user) return;
     setAuthorizing(true);
     try {
-      const res = await apiFetch<{ token: string; user: any }>('/api/auth/desktop-token', {
+      const res = await apiFetch<{ token: string; user: any }>('/auth/desktop-token', {
         method: 'POST',
       });
 
@@ -96,46 +97,41 @@ function DesktopAuthorizeContent() {
 
   if (isLoading) {
     return (
-      <div className="min-h-[80vh] flex flex-col items-center justify-center p-6 text-center">
-        <Sparkles className="w-10 h-10 text-primary animate-spin mb-4" />
-        <p className="text-secondary text-sm">Consultando las estrellas del Gremio...</p>
+      <div className={styles.loadingState}>
+        <Sparkles size={36} className={styles.loadingIcon} />
+        <p>Consultando las estrellas del Gremio...</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-lg bg-surface/90 border border-glass-border hover:border-glass-border-hover backdrop-blur-xl rounded-2xl p-6 sm:p-8 shadow-2xl relative overflow-hidden transition-all">
+    <div className={styles.page}>
+      <div className={styles.card}>
         {/* Glow de fondo */}
-        <div
-          className="absolute -top-24 -right-24 w-60 h-60 rounded-full blur-3xl pointer-events-none opacity-30"
-          style={{ background: 'radial-gradient(circle, var(--primary) 0%, transparent 70%)' }}
-        />
-        <div
-          className="absolute -bottom-24 -left-24 w-60 h-60 rounded-full blur-3xl pointer-events-none opacity-20"
-          style={{ background: 'radial-gradient(circle, var(--cafe-gold) 0%, transparent 70%)' }}
-        />
+        <div className={styles.glowTopRight} aria-hidden="true" />
+        <div className={styles.glowBottomLeft} aria-hidden="true" />
 
         {/* Encabezado */}
-        <div className="text-center mb-6 relative z-10">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 mb-3 shadow-inner">
-            <FourPointStar className="w-7 h-7 text-primary animate-pulse" />
+        <div className={styles.header}>
+          <div className={styles.headerIcon}>
+            <FourPointStar size={28} className={styles.pulseSoft} />
           </div>
-          <h1 className="text-2xl font-bold text-primary-text tracking-tight">
+          <h1 className={styles.title}>
             Vincular con {clientName}
           </h1>
-          <p className="text-xs sm:text-sm text-secondary mt-1 max-w-sm mx-auto">
-            Herramienta exclusiva de automatización de OBS para miembros de <span className="text-primary font-semibold">Gremio Estelar</span>.
+          <p className={styles.subtitle}>
+            Herramienta exclusiva de automatización de OBS para miembros de{' '}
+            <span className={styles.brandAccent}>Gremio Estelar</span>.
           </p>
         </div>
 
         {/* Estado según autenticación */}
         {!user ? (
-          <div className="space-y-4 relative z-10 text-center">
-            <div className="p-4 rounded-xl bg-card border border-glass-border text-sm text-secondary">
-              <Shield className="w-6 h-6 text-warm mx-auto mb-2" />
-              <p className="font-medium text-primary-text mb-1">Inicia sesión en el Gremio</p>
-              <p className="text-xs text-muted">
+          <div className={styles.body}>
+            <div className={styles.guestBox}>
+              <Shield size={24} className={styles.guestIcon} />
+              <p className={styles.guestTitle}>Inicia sesión en el Gremio</p>
+              <p className={styles.guestDesc}>
                 Para acceder a Estelar Forge debes tener una cuenta activa de aventurero.
               </p>
             </div>
@@ -143,112 +139,115 @@ function DesktopAuthorizeContent() {
               href={`/login?redirect=${encodeURIComponent(
                 typeof window !== 'undefined' ? window.location.pathname + window.location.search : ''
               )}`}
-              className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-semibold text-sm bg-primary hover:bg-primary-hover text-white shadow-lg transition-all"
+              className={styles.btnPrimary}
             >
               <span>✦</span> Iniciar Sesión en el Gremio
             </Link>
           </div>
         ) : success ? (
-          <div className="space-y-5 text-center relative z-10">
-            <div className="w-14 h-14 mx-auto rounded-full bg-success/15 border border-success/30 flex items-center justify-center text-success">
-              <Check className="w-7 h-7" />
+          <div className={styles.successWrap}>
+            <div className={styles.successIcon}>
+              <Check size={28} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-primary-text">¡Autorización Completada!</h2>
-              <p className="text-xs sm:text-sm text-secondary mt-1">
+              <h2 className={styles.successTitle}>¡Autorización Completada!</h2>
+              <p className={styles.successDesc}>
                 Hemos enviado la confirmación a <strong>{clientName}</strong>. Ya puedes cerrar esta ventana y volver a la aplicación.
               </p>
             </div>
 
-            <div className="pt-2 border-t border-glass-border">
-              <p className="text-xs text-muted mb-2">¿La aplicación no se desbloqueó automáticamente?</p>
+            <div className={styles.manualBox}>
+              <p className={styles.manualHint}>¿La aplicación no se desbloqueó automáticamente?</p>
               <button
                 type="button"
                 onClick={copyToken}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs bg-card hover:bg-card-hover border border-glass-border text-secondary hover:text-primary-text transition-all"
+                className={styles.btnSecondary}
               >
                 {copied ? '✔ Clave Copiada' : 'Copiar clave de autorización manual'}
               </button>
             </div>
           </div>
         ) : (
-          <div className="space-y-5 relative z-10">
+          <div className={styles.body}>
             {/* Tarjeta de miembro actual */}
-            <div className="p-4 rounded-xl bg-card border border-glass-border flex items-center gap-3.5">
-              <div className="relative">
+            <div className={styles.userCard}>
+              <div className={styles.avatarWrap}>
                 <img
                   src={user.avatarUrl || '/avatars/default.png'}
                   alt={user.displayName || user.username}
-                  className="w-12 h-12 rounded-full object-cover border-2 border-primary/50"
+                  className={styles.avatar}
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = '/avatars/default.png';
                   }}
                 />
-                <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-success border-2 border-surface" />
+                <span className={styles.onlineDot} />
               </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-primary-text text-sm truncate">
+              <div className={styles.userMeta}>
+                <div className={styles.userNameRow}>
+                  <span className={styles.userName}>
                     {user.displayName || user.username}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-primary/15 text-primary border border-primary/25">
+                  <span className={styles.roleBadge}>
                     {user.role || 'MIEMBRO'}
                   </span>
                 </div>
-                <div className="text-xs text-muted truncate">@{user.username}</div>
+                <div className={styles.username}>@{user.username}</div>
               </div>
             </div>
 
             {/* Permisos concedidos / Bloqueo por rol */}
             {!isCreator ? (
-              <div className="space-y-3 bg-red-500/10 border border-red-500/25 p-4 rounded-xl text-xs text-red-200">
-                <div className="font-bold text-red-400 flex items-center gap-1.5 text-sm">
-                  <Shield className="w-4 h-4 text-red-400" /> Requiere Rango de Creador
+              <div className={styles.lockedBox}>
+                <div className={styles.lockedTitle}>
+                  <Shield size={16} /> Requiere Rango de Creador
                 </div>
-                <p className="leading-relaxed">
+                <p className={styles.lockedText}>
                   Estelar Forge es una herramienta de grado profesional reservada para <strong>VTubers y Streamers</strong> acreditados del Gremio Estelar.
                 </p>
-                <p className="text-[11px] text-red-300">
+                <p className={styles.lockedHint}>
                   Tu cuenta actual (@{user.username}) tiene rango regular. Postúlate como creador en la plataforma para recibir tu acreditación y desbloquear la forja.
                 </p>
                 <Link
                   href="/postulaciones"
-                  className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-lg text-xs font-bold bg-primary hover:bg-primary-hover text-white transition-all shadow-md mt-1"
+                  className={`${styles.btnPrimary} ${styles.btnPrimaryCompact}`}
                 >
                   <span>✦</span> Postularme como Creador (VTuber / Streamer)
                 </Link>
               </div>
             ) : (
-              <div className="space-y-2 text-xs text-secondary bg-surface/50 p-3.5 rounded-xl border border-glass-border/60">
-                <div className="font-semibold text-primary-text mb-1 flex items-center gap-1.5">
-                  <Shield className="w-3.5 h-3.5 text-primary" /> Permisos solicitados:
+              <div className={styles.permissionsBox}>
+                <div className={styles.permissionsTitle}>
+                  <Shield size={14} color="#a78bfa" /> Permisos solicitados:
                 </div>
-                <ul className="space-y-1 list-none pl-1">
-                  <li className="flex items-center gap-2">
-                    <span className="text-primary">✔</span> Emitir licencia de Creador para Estelar Forge.
+                <ul className={styles.permissionsList}>
+                  <li className={styles.permissionsItem}>
+                    <span className={styles.permissionCheck}>✔</span>
+                    <span>Emitir licencia de Creador para Estelar Forge.</span>
                   </li>
-                  <li className="flex items-center gap-2">
-                    <span className="text-primary">✔</span> Configurar automáticamente escenas y audio para tu canal.
+                  <li className={styles.permissionsItem}>
+                    <span className={styles.permissionCheck}>✔</span>
+                    <span>Configurar automáticamente escenas y audio para tu canal.</span>
                   </li>
-                  <li className="flex items-center gap-2">
-                    <span className="text-primary">✔</span> Activar soporte nativo de canal alfa para tu modelo VTuber.
+                  <li className={styles.permissionsItem}>
+                    <span className={styles.permissionCheck}>✔</span>
+                    <span>Activar soporte nativo de canal alfa para tu modelo VTuber.</span>
                   </li>
                 </ul>
               </div>
             )}
 
             {/* Botones de acción */}
-            <div className="pt-2 flex flex-col gap-2">
+            <div className={styles.actions}>
               {isCreator ? (
                 <button
                   type="button"
                   onClick={handleAuthorize}
                   disabled={authorizing}
-                  className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm bg-primary hover:bg-primary-hover text-white shadow-lg transition-all disabled:opacity-50"
+                  className={styles.btnPrimary}
                 >
                   {authorizing ? (
                     <>
-                      <Sparkles className="w-4 h-4 animate-spin" /> Concediendo bendición estelar...
+                      <Sparkles size={16} className={styles.spinIcon} /> Concediendo bendición estelar...
                     </>
                   ) : (
                     <>
@@ -261,7 +260,7 @@ function DesktopAuthorizeContent() {
               <button
                 type="button"
                 onClick={() => router.push('/')}
-                className="w-full py-2 px-4 rounded-xl text-xs text-muted hover:text-secondary transition-all text-center"
+                className={styles.btnGhost}
               >
                 Cancelar
               </button>

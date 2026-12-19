@@ -195,6 +195,23 @@ function HomeContent() {
       setUnreadNotifs(prev => prev + 1);
     };
 
+    const handleNotifsRead = async (event: Event) => {
+      const detail = (event as CustomEvent<{ all?: boolean; delta?: number; sync?: boolean }>).detail;
+      if (detail?.all === true) {
+        setUnreadNotifs(0);
+      } else if (typeof detail?.delta === 'number') {
+        const delta = detail.delta;
+        setUnreadNotifs(prev => Math.max(0, prev + delta));
+      } else {
+        try {
+          const data = await apiFetch('/notifications/unread-count', {});
+          if (typeof data?.count === 'number') setUnreadNotifs(data.count);
+        } catch {}
+      }
+    };
+
+    window.addEventListener('notifications-read', handleNotifsRead);
+
     // Real-time new post broadcast
     const handlePostNew = (data: { id: string; authorId: string; post: any }) => {
       if (!data || !data.post) return;
@@ -229,6 +246,7 @@ function HomeContent() {
     }
 
     return () => {
+      window.removeEventListener('notifications-read', handleNotifsRead);
       if (sock) {
         sock.off('user:online-list', handleOnlineList);
         sock.off('user:online', handleOnline);

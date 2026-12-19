@@ -37,8 +37,16 @@ function NotificationsContent() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [activeTab, setActiveTab] = useState<FilterTab>('ALL');
+  const [totalUnread, setTotalUnread] = useState<number>(0);
   const [showGiftEnvelope, setShowGiftEnvelope] = useState(false);
   const [giftEnvelopeData, setGiftEnvelopeData] = useState<GiftData | null>(null);
+
+  const fetchUnreadTotal = useCallback(async () => {
+    try {
+      const data = await apiFetch('/notifications/unread-count', {});
+      if (typeof data?.count === 'number') setTotalUnread(data.count);
+    } catch {}
+  }, []);
 
   const fetchNotifications = useCallback(async (pageNum: number, append = false) => {
     try {
@@ -65,8 +73,9 @@ function NotificationsContent() {
     }
     if (user) {
       fetchNotifications(1);
+      fetchUnreadTotal();
     }
-  }, [user, isLoading, router, fetchNotifications]);
+  }, [user, isLoading, router, fetchNotifications, fetchUnreadTotal]);
 
   // Socket listener for real-time notifications
   useEffect(() => {
@@ -76,6 +85,7 @@ function NotificationsContent() {
     // Navbar en el socket compartido (el contador de notificaciones se rompería).
     const handleNewNotif = (notif: Notification) => {
       setNotifications(prev => [notif, ...prev]);
+      setTotalUnread(prev => prev + 1);
       showToast(notif.title, 'info');
     };
     try {
@@ -88,32 +98,57 @@ function NotificationsContent() {
   }, [user, showToast]);
 
   const handleMarkAsRead = useCallback(async (id: string) => {
+    const target = notifications.find(n => n.id === id);
+    const wasUnread = Boolean(target && !target.read);
+    setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
+    if (wasUnread) {
+      setTotalUnread(prev => Math.max(0, prev - 1));
+      window.dispatchEvent(new CustomEvent('notifications-read', { detail: { delta: -1 } }));
+    }
     try {
       await apiFetch(`/notifications/${id}/read`, { method: 'PUT' });
-      setNotifications(prev =>
-        prev.map(n => (n.id === id ? { ...n, read: true } : n))
-      );
-      window.dispatchEvent(new CustomEvent('notifications-read'));
-    } catch {}
-  }, []);
+    } catch {
+      if (wasUnread) {
+        setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: false } : n)));
+      }
+      await fetchUnreadTotal();
+    } finally {
+      window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
+    }
+  }, [notifications, fetchUnreadTotal]);
 
   const handleMarkAllAsRead = useCallback(async () => {
+    const prevNotifications = notifications;
+    const prevUnread = totalUnread;
+    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    setTotalUnread(0);
+    window.dispatchEvent(new CustomEvent('notifications-read', { detail: { all: true } }));
     try {
       await apiFetch('/notifications/read-all', { method: 'PUT' });
-      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-      window.dispatchEvent(new CustomEvent('notifications-read'));
       showToast('Todas las notificaciones marcadas como leídas', 'success');
-    } catch {}
-  }, [showToast]);
+    } catch {
+      setNotifications(prevNotifications);
+      setTotalUnread(prevUnread);
+      await fetchUnreadTotal();
+    } finally {
+      window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
+    }
+  }, [notifications, totalUnread, fetchUnreadTotal, showToast]);
 
   const handleDeleteNotification = useCallback(async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    const target = notifications.find(n => n.id === id);
+    const wasUnread = Boolean(target && !target.read);
     try {
       await apiFetch(`/notifications/${id}`, { method: 'DELETE' });
       setNotifications(prev => prev.filter(n => n.id !== id));
-      window.dispatchEvent(new CustomEvent('notifications-read'));
+      if (wasUnread) {
+        setTotalUnread(prev => Math.max(0, prev - 1));
+        window.dispatchEvent(new CustomEvent('notifications-read', { detail: { delta: -1 } }));
+      }
+      window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
     } catch {}
-  }, []);
+  }, [notifications]);
 
   const handleClearRead = useCallback(async () => {
     try {
@@ -130,15 +165,29 @@ function NotificationsContent() {
 
   const filteredNotifications = useMemo(() => {
     return notifications.filter(n => {
+      const normalizedType = (n.type || '').toLowerCase();
       if (activeTab === 'UNREAD') return !n.read;
-      if (activeTab === 'SOCIAL') return ['follow', 'friend_request', 'friend_accept'].includes(n.type);
-      if (activeTab === 'INTERACTION') return ['like', 'comment', 'mention', 'dm'].includes(n.type);
-      if (activeTab === 'STELLAR') return ['achievement', 'level_up', 'event_attend', 'event_created', 'guild_joined', 'vtuber_approved', 'vtuber_rejected', 'vtuber_verified', 'streamer_request', 'streamer_approved', 'streamer_rejected', 'streamer_verified'].includes(n.type);
+      if (activeTab === 'SOCIAL') {
+        return ['follow', 'friend_request', 'friend_accept', 'referral_join', 'referral_welcome'].includes(normalizedType);
+      }
+      if (activeTab === 'INTERACTION') {
+        return ['like', 'comment', 'mention', 'dm', 'group_dm', 'reaction', 'pet_fed'].includes(normalizedType);
+      }
+      if (activeTab === 'STELLAR') {
+        return [
+          'achievement', 'level_up', 'event_attend', 'event_created',
+          'guild_joined', 'guild_join_request', 'guild_request_approved', 'guild_request_rejected',
+          'vtuber_approved', 'vtuber_rejected', 'vtuber_verified', 'vtuber_request',
+          'streamer_request', 'streamer_approved', 'streamer_rejected', 'streamer_verified',
+          'stardust_received', 'gift_plan_received', 'admin_stardust_grant', 'stardust_grant', 'stardust_admin_grant', 'system',
+        ].includes(normalizedType);
+      }
       return true;
     });
   }, [notifications, activeTab]);
 
-  const unreadCount = useMemo(() => notifications.filter(n => !n.read).length, [notifications]);
+  const loadedUnreadCount = useMemo(() => notifications.filter(n => !n.read).length, [notifications]);
+  const unreadCount = Math.max(totalUnread, loadedUnreadCount);
 
   const getNotificationLink = (n: Notification): string | null => {
     const type = (n.type || '').toUpperCase();
@@ -242,7 +291,7 @@ function NotificationsContent() {
         color: '#9b6bff',
       },
     };
-    return icons[type] || {
+    return icons[(type || '').toLowerCase()] || {
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>,
       color: 'var(--primary)',
     };
@@ -350,8 +399,8 @@ function NotificationsContent() {
 
             const isGift = n.type === 'STARDUST_RECEIVED' || n.type === 'GIFT_PLAN_RECEIVED' || Boolean(n.title?.includes('Regalo')) || Boolean(n.title?.includes('Polvo Estelar'));
 
-            const handleClick = () => {
-              if (!n.read) handleMarkAsRead(n.id);
+            const handleClick = async () => {
+              if (!n.read) await handleMarkAsRead(n.id);
               if (isGift) {
                 const senderMatch = n.message?.match(/@([a-zA-Z0-9_.-]+)/);
                 const senderName = senderMatch ? senderMatch[1] : 'Amigo Estelar';
@@ -411,7 +460,7 @@ function NotificationsContent() {
 
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
-                    <strong style={{ fontSize: '0.95rem', color: '#fff' }}>{n.title}</strong>
+                    <strong style={{ fontSize: '0.95rem', color: '#fff', wordBreak: 'break-word' }}>{n.title}</strong>
                     {!n.read && (
                       <span
                         style={{
@@ -424,7 +473,7 @@ function NotificationsContent() {
                       />
                     )}
                   </div>
-                  <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.86rem', lineHeight: 1.4 }}>
+                  <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.86rem', lineHeight: 1.4, wordBreak: 'break-word' }}>
                     {n.message}
                   </p>
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px', opacity: 0.8 }}>
@@ -438,6 +487,24 @@ function NotificationsContent() {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                  {!n.read && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleMarkAsRead(n.id);
+                      }}
+                      style={{
+                        background: 'rgba(56,189,248,0.12)', border: '1px solid rgba(56,189,248,0.3)',
+                        color: '#38bdf8', cursor: 'pointer', padding: '5px 8px', borderRadius: '6px',
+                        fontSize: '0.78rem', fontWeight: 700, transition: 'all 0.2s',
+                      }}
+                      title="Marcar como leída"
+                    >
+                      ✓
+                    </button>
+                  )}
+
                   <button
                     onClick={(e) => handleDeleteNotification(n.id, e)}
                     style={{
