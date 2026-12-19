@@ -2,7 +2,7 @@ import AppError from '../../errors/AppError';
 import prisma from '../../database/prisma';
 import * as AdminRepository from '../admin/admin.repository';
 import * as NotificationsService from '../notifications/notifications.service';
-import { isStaffRole, hasAnyRole } from '@gremio-estelar/shared';
+import { isStaffRole, hasAnyRole, canModerateContent } from '@gremio-estelar/shared';
 
 export const issueWarning = async (inputUserId: string, warnedById: string, reason: string, ip?: string) => {
   if (!reason?.trim()) throw new AppError('Debes proporcionar una razón para la advertencia', 400);
@@ -182,10 +182,10 @@ export const deleteChatMessage = async (messageId: string, type: string, adminId
   return { message: 'Mensaje eliminado' };
 };
 
-// Delete a feed post (admin only)
+// Delete a feed post (moderation staff: ADMIN, STAFF, MODERATOR, MOD)
 export const deleteFeedPost = async (postId: string, adminId: string) => {
   const admin = await prisma.user.findUnique({ where: { id: adminId } });
-  if (!hasAnyRole(admin?.role, ['ADMIN'])) throw new AppError('No tienes permiso para eliminar esta publicación', 403);
+  if (!canModerateContent(admin?.role)) throw new AppError('No tienes permiso para eliminar esta publicación', 403);
 
   const post = await prisma.post.findUnique({ where: { id: postId } });
   if (!post) throw new AppError('Publicación no encontrada', 404);

@@ -4,7 +4,7 @@ import { prisma } from '../../database';
 import * as CodesRepository from './codes.repository';
 import * as AdminRepository from './admin.repository';
 import AppError from '../../errors/AppError';
-import { hasAnyRole, parseUserRoles } from '@gremio-estelar/shared';
+import { hasExactRole, parseUserRoles } from '@gremio-estelar/shared';
 
 const CODE_EXPIRY_DAYS = 30;
 
@@ -143,9 +143,9 @@ export const redeemCode = async (rawCode: string, userId: string) => {
     throw new AppError('Código inválido o expirado', 404);
   }
 
-  // Check if user already has this role
+  // Check if user already has this role (sin God Mode para que un ADMIN pueda canjear códigos de creador)
   const currentUser = await AdminRepository.findUserById(userId);
-  if (currentUser && hasAnyRole(currentUser.role, [matchedCode.role])) {
+  if (currentUser && hasExactRole(currentUser.role, [matchedCode.role])) {
     throw new AppError(`Ya tienes el rol ${matchedCode.role}`, 400);
   }
 

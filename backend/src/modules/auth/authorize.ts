@@ -17,8 +17,9 @@ export const authorize = (...allowedRoles: Role[]) => {
     }
 
     const userRoles = req.user.role ? req.user.role.split(',').map(r => r.trim().toUpperCase()) : ['USER'];
+    const flatAllowed = (allowedRoles as unknown[]).flat().map((r) => String(r).toUpperCase());
     const hasGodMode = userRoles.some(r => GOD_ROLES.includes(r));
-    const hasAccess = hasGodMode || allowedRoles.some(role => userRoles.includes(role.toUpperCase()));
+    const hasAccess = hasGodMode || flatAllowed.some(role => userRoles.includes(role));
 
     if (!hasAccess) {
       return next(new AppError('Forbidden: Insufficient permissions.', 403));

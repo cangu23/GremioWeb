@@ -5,7 +5,7 @@ import env, { isOriginAllowed } from '../config/env';
 import prisma from '../database/prisma';
 import * as NotificationsService from '../modules/notifications/notifications.service';
 import { sanitizeMessage, isValidCuid, isValidImageUrl, createSocketRateLimiter } from '../utils/sanitize';
-import { hasAnyRole } from '@gremio-estelar/shared';
+import { canModerateContent } from '@gremio-estelar/shared';
 
 interface AuthenticatedSocket extends Socket {
   userId?: string;
@@ -496,7 +496,7 @@ export const createSocketServer = (httpServer: HttpServer) => {
         }
 
         const adminUser = await prisma.user.findUnique({ where: { id: userId } });
-        const isAdmin = hasAnyRole(adminUser?.role, ['ADMIN', 'MODERATOR', 'STAFF']);
+        const isAdmin = canModerateContent(adminUser?.role);
 
         if (message.userId !== userId && !isAdmin) {
           socket.emit('chat:error', { message: 'No tienes permiso para eliminar este mensaje' });
@@ -528,7 +528,7 @@ export const createSocketServer = (httpServer: HttpServer) => {
         }
         
         const adminUser = await prisma.user.findUnique({ where: { id: userId } });
-        const isAdmin = hasAnyRole(adminUser?.role, ['ADMIN', 'MODERATOR', 'STAFF']);
+        const isAdmin = canModerateContent(adminUser?.role);
         
         // Allow if user is sender/receiver OR admin
         if (message.senderId !== userId && message.receiverId !== userId && !isAdmin) {

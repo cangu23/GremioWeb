@@ -26,6 +26,7 @@ export const listRequests = async (req: Request, res: Response, next: NextFuncti
       type: req.query.type as string | undefined,
       status: req.query.status as string | undefined,
       search: req.query.search as string | undefined,
+      viewerRole: req.user?.role,
     });
     res.json(result);
   } catch (err) { next(err); }

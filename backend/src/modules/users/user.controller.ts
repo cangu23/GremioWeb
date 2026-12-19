@@ -48,8 +48,8 @@ export const getProfileStats = async (req: Request, res: Response, next: NextFun
 export const getUsersByRole = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const role = String(req.params.role || '').toUpperCase();
-    // Roles administrativos solo los puede consultar un ADMIN
-    const sensitiveRoles = ['ADMIN', 'MODERATOR'];
+    // Roles administrativos y de staff solo los puede consultar un ADMIN
+    const sensitiveRoles = ['OWNER', 'SYSADMIN', 'ADMIN', 'STAFF', 'MODERATOR', 'MOD', 'HELPER'];
     if (sensitiveRoles.includes(role) && !hasAnyRole(req.user?.role, ['ADMIN', 'OWNER'])) {
       return res.status(403).json({ message: 'No tienes permiso para ver este listado.' });
     }

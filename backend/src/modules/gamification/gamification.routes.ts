@@ -4,6 +4,7 @@ import { optionalAuth } from '../auth/optionalAuth';
 import * as GamificationController from './gamification.controller';
 
 import { authorize } from '../auth/authorize';
+import { Role } from '@gremio-estelar/shared';
 
 const router = Router();
 
@@ -19,7 +20,7 @@ router.get('/me', authenticate, GamificationController.getMyProfile);
 router.post('/stream-xp', authenticate, GamificationController.awardStreamXp);
 
 // Admin - manual award & seed achievements
-router.post('/award-manual', authenticate, authorize(['ADMIN', 'MODERATOR', 'STAFF', 'MOD', 'OWNER'] as any), GamificationController.awardManualAchievement);
-router.post('/seed', authenticate, authorize(['ADMIN', 'STAFF', 'OWNER'] as any), GamificationController.seed);
+router.post('/award-manual', authenticate, authorize(Role.ADMIN, Role.MODERATOR, Role.STAFF, Role.MOD, Role.OWNER), GamificationController.awardManualAchievement);
+router.post('/seed', authenticate, authorize(Role.ADMIN), GamificationController.seed);
 
 export default router;

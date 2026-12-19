@@ -13,7 +13,7 @@ import ClientOnly from '@/lib/ClientOnly';
 import UserAvatar from '@/components/ui/UserAvatar';
 import StardustCardButton from '@/components/ui/StardustCardButton';
 import type { GiftData } from '@/components/ui/GiftEnvelopeModal';
-import { hasAnyRole } from '@gremio-estelar/shared';
+import { hasAnyRole, hasExactRole, canAccessAdminPanel, canModerateContent, isAdminRole } from '@gremio-estelar/shared';
 import styles from './Navbar.module.css';
 import { Users, Calendar, Shield, FileText, MessageCircle, ShoppingBag, Award, BarChart, Bell, Backpack, Sparkles, Settings, LogOut, Key, Plus, Grid, TrendingUp, User, HelpCircle } from '@/components/ui/Icons';
 
@@ -1043,7 +1043,7 @@ function UserMenu({ closeMenu, equippedBadge }: { closeMenu?: () => void; equipp
             </Link>
 
             <Link
-              href={hasAnyRole(user.role, ['VTUBER']) ? "/vtuber-profile" : hasAnyRole(user.role, ['STREAMER']) ? "/streamer-profile" : hasAnyRole(user.role, ['MAID']) ? "/hoshizora-maid" : "/settings"}
+              href={hasExactRole(user.role, ['VTUBER']) ? "/vtuber-profile" : hasExactRole(user.role, ['STREAMER']) ? "/streamer-profile" : hasExactRole(user.role, ['MAID']) ? "/hoshizora-maid" : "/settings"}
               onClick={() => setOpen(false)}
               style={menuItemStyle}
               onMouseOver={e => { e.currentTarget.style.background = 'rgba(168,85,247,0.1)'; e.currentTarget.style.transform = 'translateX(3px)'; }}
@@ -1054,7 +1054,7 @@ function UserMenu({ closeMenu, equippedBadge }: { closeMenu?: () => void; equipp
                   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
                 </svg>
               </span>
-              <span>{hasAnyRole(user.role, ['VTUBER']) ? 'Perfil VTuber' : hasAnyRole(user.role, ['STREAMER']) ? 'Perfil Streamer' : hasAnyRole(user.role, ['MAID']) ? 'Hoshizora Maid' : 'Configuración'}</span>
+              <span>{hasExactRole(user.role, ['VTUBER']) ? 'Perfil VTuber' : hasExactRole(user.role, ['STREAMER']) ? 'Perfil Streamer' : hasExactRole(user.role, ['MAID']) ? 'Hoshizora Maid' : 'Configuración'}</span>
             </Link>
 
             <Link href="/dashboard" onClick={() => setOpen(false)} style={menuItemStyle}
@@ -1125,14 +1125,14 @@ function UserMenu({ closeMenu, equippedBadge }: { closeMenu?: () => void; equipp
               <span>Observatorio Estelar</span>
             </Link>
 
-            {hasAnyRole(user.role, ['ADMIN', 'MODERATOR', 'STAFF', 'MOD', 'OWNER']) && (
+            {canAccessAdminPanel(user.role) && (
               <>
                 <div style={{ height: '1px', background: 'rgba(255,255,255,0.06)', margin: '4px 0' }} />
                 <Link href="/admin" onClick={() => setOpen(false)} style={menuItemStyle}
                   onMouseOver={e => { e.currentTarget.style.background = 'rgba(236,72,153,0.1)'; e.currentTarget.style.transform = 'translateX(3px)'; }}
                   onMouseOut={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.transform = 'translateX(0)'; }}>
                   <span style={{ color: '#ec4899', display: 'inline-flex' }}>{Icons.trending}</span>
-                  <span style={{ color: '#ec4899', fontWeight: 700 }}>{hasAnyRole(user.role, ['ADMIN', 'OWNER']) ? 'Panel Admin' : 'Panel Moderación'}</span>
+                  <span style={{ color: '#ec4899', fontWeight: 700 }}>{isAdminRole(user.role) ? 'Panel Admin' : canModerateContent(user.role) ? 'Panel Moderación' : 'Panel Soporte'}</span>
                 </Link>
               </>
             )}
@@ -1292,10 +1292,10 @@ function AuthNav({
             <span>{theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}</span>
           </button>
 
-          {hasAnyRole(user.role, ['ADMIN', 'MODERATOR', 'STAFF', 'MOD', 'OWNER']) && (
+          {canAccessAdminPanel(user.role) && (
             <Link href="/admin" onClick={closeMenu} style={{ ...mobileLink, color: 'var(--primary)', fontWeight: 600 }}>
               <span style={{ display: 'inline-flex', width: '20px', justifyContent: 'center' }}><Settings size={18} color="var(--primary)" /></span>
-              <span>{hasAnyRole(user.role, ['ADMIN', 'OWNER']) ? 'Panel Admin' : 'Panel Moderación'}</span>
+              <span>{isAdminRole(user.role) ? 'Panel Admin' : canModerateContent(user.role) ? 'Panel Moderación' : 'Panel Soporte'}</span>
             </Link>
           )}
 
@@ -1311,7 +1311,7 @@ function AuthNav({
           </Link>
 
           <Link
-            href={hasAnyRole(user.role, ['VTUBER']) ? "/vtuber-profile" : hasAnyRole(user.role, ['STREAMER']) ? "/streamer-profile" : hasAnyRole(user.role, ['MAID']) ? "/hoshizora-maid" : "/settings"}
+            href={hasExactRole(user.role, ['VTUBER']) ? "/vtuber-profile" : hasExactRole(user.role, ['STREAMER']) ? "/streamer-profile" : hasExactRole(user.role, ['MAID']) ? "/hoshizora-maid" : "/settings"}
             onClick={closeMenu}
             style={mobileLink}
           >
@@ -1321,7 +1321,7 @@ function AuthNav({
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
               </svg>
             </span>
-            <span>{hasAnyRole(user.role, ['VTUBER']) ? 'Perfil VTuber' : hasAnyRole(user.role, ['STREAMER']) ? 'Perfil Streamer' : hasAnyRole(user.role, ['MAID']) ? 'Hoshizora Maid' : 'Configuración'}</span>
+            <span>{hasExactRole(user.role, ['VTUBER']) ? 'Perfil VTuber' : hasExactRole(user.role, ['STREAMER']) ? 'Perfil Streamer' : hasExactRole(user.role, ['MAID']) ? 'Hoshizora Maid' : 'Configuración'}</span>
           </Link>
 
           <button onClick={() => { logout(); closeMenu?.(); }} style={{

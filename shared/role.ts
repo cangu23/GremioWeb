@@ -79,6 +79,29 @@ export const hasAnyRole = (role?: string | null, targetRoles: string[] = []): bo
   return userRoles.some(r => targets.includes(r));
 };
 
+export const hasExactRole = (role?: string | null, targetRoles: string[] = []): boolean => {
+  if (!role) return false;
+  const userRoles = parseUserRoles(role);
+  const targets = targetRoles.map(t => t.toUpperCase());
+  return userRoles.some(r => targets.includes(r));
+};
+
+export const MODERATION_ROLES = ['OWNER', 'SYSADMIN', 'ADMIN', 'STAFF', 'MODERATOR', 'MOD'] as const;
+export const ADMIN_PANEL_ROLES = ['OWNER', 'SYSADMIN', 'ADMIN', 'STAFF', 'MODERATOR', 'MOD', 'HELPER'] as const;
+export const PRIVILEGED_STAFF_ROLES = ['OWNER', 'SYSADMIN', 'ADMIN', 'STAFF', 'MODERATOR', 'MOD', 'HELPER'] as const;
+
+export const canModerateContent = (role?: string | null): boolean => {
+  if (!role) return false;
+  const userRoles = parseUserRoles(role);
+  return userRoles.some(r => (MODERATION_ROLES as readonly string[]).includes(r));
+};
+
+export const canAccessAdminPanel = (role?: string | null): boolean => {
+  if (!role) return false;
+  const userRoles = parseUserRoles(role);
+  return userRoles.some(r => (ADMIN_PANEL_ROLES as readonly string[]).includes(r));
+};
+
 export const ROLE_PRIORITY = ['OWNER', 'SYSADMIN', 'ADMIN', 'STAFF', 'MODERATOR', 'MOD', 'HELPER', 'PARTNER', 'VTUBER', 'STREAMER', 'ARTIST', 'CLIPPER', 'MAID', 'BETA_TESTER', 'USER'];
 
 export const getPrimaryRole = (roleStr?: string | null, displayedRole?: string | null): string => {

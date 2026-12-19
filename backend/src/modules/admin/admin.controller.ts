@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import * as AdminService from './admin.service';
 import { AdminQueryInput } from './admin.types';
+import { getEnforcedPermissionsMatrix } from '../auth/permissions';
 
 
 // ========== DASHBOARD ==========
@@ -254,4 +255,10 @@ export const listLogs = async (req: Request, res: Response, next: NextFunction) 
     const result = await AdminService.listLogs(req.query as unknown as AdminQueryInput);
     res.json(result);
   } catch (err) { next(err); }
+};
+
+// ========== PERMISSIONS MATRIX ==========
+
+export const getPermissionsMatrix = async (_req: Request, res: Response) => {
+  res.json({ success: true, data: getEnforcedPermissionsMatrix() });
 };

@@ -129,6 +129,19 @@ export default function RoleBuilderPage() {
         </div>
       </div>
 
+      {/* Notice Banner */}
+      <div style={{
+        padding: '12px 16px',
+        borderRadius: '8px',
+        background: 'rgba(56, 189, 248, 0.1)',
+        border: '1px solid rgba(56, 189, 248, 0.35)',
+        color: '#bae6fd',
+        fontSize: '0.8rem',
+        lineHeight: 1.5,
+      }}>
+        Estos ajustes definen solo metadatos y referencia visual (nombres, colores y descripciones). Los permisos reales de seguridad se aplican directamente desde el servidor y pueden consultarse en <strong>Matriz de Permisos</strong>.
+      </div>
+
       {/* Role Cards List */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>
         {roles.map(r => (

@@ -1,7 +1,7 @@
 import AppError from '../../errors/AppError';
 import * as PostsRepository from './posts.repository';
 import * as NotificationsService from '../notifications/notifications.service';
-import { CreatePostPayload, CreateCommentPayload, hasAnyRole, isStaffRole, attachVerified } from '@gremio-estelar/shared';
+import { CreatePostPayload, CreateCommentPayload, hasExactRole, canModerateContent, attachVerified } from '@gremio-estelar/shared';
 import { getEffectivePlan, planMeetsOrExceeds } from '../subscriptions/platform-subscriptions.service';
 import * as UserRepository from '../users/user.repository';
 import * as SocialRepository from '../social/social.repository';
@@ -161,9 +161,9 @@ export const getAlgorithmicFeed = async (currentUserId?: string, page = 1, limit
     const isPinnedBonus = post.isPinned ? 50 : 0;
     const mediaBonus = post.mediaUrl || post.pollData ? 6 : 0;
     // Creator status bonus
-    const isVtuber = hasAnyRole(post.user?.role, ['VTUBER', 'STREAMER']) || !!post.user?.vtuberProfile?.isApproved || !!(post.user as any)?.streamerProfile?.isApproved;
+    const isVtuber = hasExactRole(post.user?.role, ['VTUBER', 'STREAMER']) || !!post.user?.vtuberProfile?.isApproved || !!(post.user as any)?.streamerProfile?.isApproved;
     const isVerified = post.user?.vtuberProfile?.isVerified;
-    const isMaid = hasAnyRole(post.user?.role, ['MAID']);
+    const isMaid = hasExactRole(post.user?.role, ['MAID']);
     const creatorBonus = isVerified ? 12 : isVtuber ? 8 : (isMaid ? 6 : 0);
 
     // Follow affinity bonus
@@ -383,7 +383,7 @@ export const deletePost = async (postId: string, userId: string, moderationNote?
   let staffUser = null;
   if (isStaffAction) {
     staffUser = await UserRepository.findById(userId);
-    if (!staffUser || !isStaffRole(staffUser.role)) {
+    if (!staffUser || !canModerateContent(staffUser.role)) {
       throw new AppError('No tienes permiso para eliminar esta publicación', 403);
     }
   }
@@ -648,7 +648,7 @@ export const deleteComment = async (commentId: string, userId: string, moderatio
 
   if (isStaffAction) {
     staffUser = await UserRepository.findById(userId);
-    if (!staffUser || !isStaffRole(staffUser.role)) {
+    if (!staffUser || !canModerateContent(staffUser.role)) {
       throw new AppError('No tienes permiso para eliminar este comentario', 403);
     }
   }

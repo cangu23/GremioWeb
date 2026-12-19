@@ -66,6 +66,7 @@ vi.mock('./admin.controller', () => ({
   createReport: vi.fn(mockJson),
   resolveReport: vi.fn(),
   listLogs: vi.fn(),
+  getPermissionsMatrix: vi.fn(),
 }));
 vi.mock('./codes.controller', () => ({
   generateCode: vi.fn().mockImplementation((_req: any, res: any) => {

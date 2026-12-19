@@ -12,9 +12,9 @@ router.get('/pinned', NewsController.getPinned);
 router.get('/', optionalAuth, NewsController.getAll);
 router.get('/:slug', NewsController.getBySlug);
 
-// Admin / Moderator routes — authorize ensures only staff roles reach the controller
-router.post('/', authenticate, authorize(Role.ADMIN, Role.MODERATOR, Role.STAFF), NewsController.create);
-router.put('/:id', authenticate, authorize(Role.ADMIN, Role.MODERATOR, Role.STAFF), NewsController.update);
-router.delete('/:id', authenticate, authorize(Role.ADMIN, Role.MODERATOR, Role.STAFF), NewsController.remove);
+// Admin / Moderator / Staff routes — authorize ensures only moderation staff reach the controller
+router.post('/', authenticate, authorize(Role.ADMIN, Role.STAFF, Role.MODERATOR, Role.MOD), NewsController.create);
+router.put('/:id', authenticate, authorize(Role.ADMIN, Role.STAFF, Role.MODERATOR, Role.MOD), NewsController.update);
+router.delete('/:id', authenticate, authorize(Role.ADMIN, Role.STAFF, Role.MODERATOR, Role.MOD), NewsController.remove);
 
 export default router;

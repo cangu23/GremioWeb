@@ -4,7 +4,10 @@ import { prisma } from '../../database';
 import AppError from '../../errors/AppError';
 import { generateCode } from './codes.service';
 import * as NotificationsService from '../notifications/notifications.service';
-import { parseUserRoles } from '@gremio-estelar/shared';
+import { parseUserRoles, isAdminRole, PRIVILEGED_STAFF_ROLES } from '@gremio-estelar/shared';
+
+const PRIVILEGED_REQUEST_ROLES = new Set<string>(PRIVILEGED_STAFF_ROLES);
+const FORBIDDEN_REQUEST_ROLES = new Set<string>(['OWNER', 'SYSADMIN']);
 
 export type RequestType =
   | 'VTUBER'
@@ -47,9 +50,13 @@ export const submitRequest = async (data: {
   lore?: string;
   surveyAnswers?: Record<string, any>;
 }) => {
-  const type: RequestType = (data.type?.toUpperCase() as RequestType) || 'VTUBER';
-  const role = ROLE_BY_TYPE[type] || 'VTUBER';
-  const label = LABEL_BY_TYPE[type] || 'VTuber';
+  const rawType = (data.type || 'VTUBER').toUpperCase();
+  if (!Object.prototype.hasOwnProperty.call(ROLE_BY_TYPE, rawType)) {
+    throw new AppError('Tipo de postulación inválido', 400);
+  }
+  const type = rawType as RequestType;
+  const role = ROLE_BY_TYPE[type];
+  const label = LABEL_BY_TYPE[type];
 
   // Check if user already has a pending request of the same type
   const existing = await RequestsRepository.findUserRequestPending(data.userId, type);
@@ -115,18 +122,64 @@ export const listRequests = async (query: {
   type?: string;
   status?: string;
   search?: string;
+  viewerRole?: string;
 }) => {
   const { page, limit, skip } = { page: query.page, limit: query.limit, skip: (query.page - 1) * query.limit };
+  const normalizedType = query.type?.toUpperCase();
+  const viewerIsAdmin = isAdminRole(query.viewerRole);
+
+  if (!viewerIsAdmin && normalizedType && PRIVILEGED_REQUEST_ROLES.has(normalizedType)) {
+    return {
+      data: [],
+      meta: { page, limit, total: 0, totalPages: 0 },
+    };
+  }
+
+  const excludeTypes = viewerIsAdmin ? undefined : [...PRIVILEGED_REQUEST_ROLES];
 
   const [data, total] = await Promise.all([
-    RequestsRepository.findRequests({ skip, take: limit, type: query.type, status: query.status, search: query.search }),
-    RequestsRepository.countRequests({ type: query.type, status: query.status, search: query.search }),
+    RequestsRepository.findRequests({
+      skip,
+      take: limit,
+      type: normalizedType,
+      excludeTypes,
+      status: query.status,
+      search: query.search,
+    }),
+    RequestsRepository.countRequests({
+      type: normalizedType,
+      excludeTypes,
+      status: query.status,
+      search: query.search,
+    }),
   ]);
 
   return {
     data,
     meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
   };
+};
+
+const assertCanReviewRequest = async (request: { userId: string; type?: string | null }, adminId: string) => {
+  if (request.userId === adminId) {
+    throw new AppError('No puedes aprobar ni rechazar tu propia postulación.', 403);
+  }
+  const rawType = (request.type || 'VTUBER').toUpperCase();
+  if (!Object.prototype.hasOwnProperty.call(ROLE_BY_TYPE, rawType)) {
+    throw new AppError('Tipo de postulación inválido', 400);
+  }
+  const type = rawType as RequestType;
+  const role = ROLE_BY_TYPE[type];
+  if (FORBIDDEN_REQUEST_ROLES.has(type) || FORBIDDEN_REQUEST_ROLES.has(role)) {
+    throw new AppError('No se pueden procesar postulaciones para rangos de propietario.', 403);
+  }
+  if (PRIVILEGED_REQUEST_ROLES.has(type) || PRIVILEGED_REQUEST_ROLES.has(role)) {
+    const reviewer = await AdminRepository.findUserById(adminId);
+    if (!isAdminRole(reviewer?.role)) {
+      throw new AppError('Solo un Administrador puede aprobar o rechazar postulaciones de rangos administrativos o de staff.', 403);
+    }
+  }
+  return { type, role, label: LABEL_BY_TYPE[type] };
 };
 
 /**
@@ -137,9 +190,7 @@ export const approveRequest = async (id: string, adminId: string) => {
   if (!request) throw new AppError('Solicitud no encontrada', 404);
   if (request.status !== 'PENDING') throw new AppError('La solicitud ya fue procesada', 400);
 
-  const type = (request.type?.toUpperCase() as RequestType) || 'VTUBER';
-  const role = ROLE_BY_TYPE[type] || request.type;
-  const label = LABEL_BY_TYPE[type] || request.type;
+  const { type, role, label } = await assertCanReviewRequest(request, adminId);
 
   // Mark request as approved
   await prisma.vtuberRequest.update({
@@ -236,8 +287,7 @@ export const rejectRequest = async (id: string, adminId: string, notes?: string)
   if (!request) throw new AppError('Solicitud no encontrada', 404);
   if (request.status !== 'PENDING') throw new AppError('La solicitud ya fue procesada', 400);
 
-  const type = (request.type?.toUpperCase() as RequestType) || 'VTUBER';
-  const label = LABEL_BY_TYPE[type] || request.type;
+  const { type, label } = await assertCanReviewRequest(request, adminId);
 
   await prisma.vtuberRequest.update({
     where: { id },

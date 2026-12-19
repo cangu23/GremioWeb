@@ -17,11 +17,16 @@ export const findRequests = (params: {
   skip: number;
   take: number;
   type?: string;
+  excludeTypes?: string[];
   status?: string;
   search?: string;
 }) => {
   const where: Prisma.VtuberRequestWhereInput = {};
-  if (params.type) where.type = params.type;
+  if (params.type) {
+    where.type = params.type;
+  } else if (params.excludeTypes && params.excludeTypes.length > 0) {
+    where.type = { notIn: params.excludeTypes };
+  }
   if (params.status) where.status = params.status;
   if (params.search) {
     where.displayName = { contains: params.search };
@@ -51,10 +56,22 @@ export const findRequests = (params: {
   });
 };
 
-export const countRequests = (params: { type?: string; status?: string; search?: string }) => {
+export const countRequests = (params: {
+  type?: string;
+  excludeTypes?: string[];
+  status?: string;
+  search?: string;
+}) => {
   const where: Prisma.VtuberRequestWhereInput = {};
-  if (params.type) where.type = params.type;
+  if (params.type) {
+    where.type = params.type;
+  } else if (params.excludeTypes && params.excludeTypes.length > 0) {
+    where.type = { notIn: params.excludeTypes };
+  }
   if (params.status) where.status = params.status;
+  if (params.search) {
+    where.displayName = { contains: params.search };
+  }
   return prisma.vtuberRequest.count({ where });
 };
 

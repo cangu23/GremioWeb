@@ -6,8 +6,8 @@ import * as WarningsController from './warnings.controller';
 
 const router = Router();
 
-// Warning routes require ADMIN or MODERATOR role
-router.use(authenticate, authorize(Role.ADMIN, Role.MODERATOR));
+// Warning routes require moderation staff role (ADMIN, STAFF, MODERATOR, MOD)
+router.use(authenticate, authorize(Role.ADMIN, Role.STAFF, Role.MODERATOR, Role.MOD));
 
 router.post('/issue', WarningsController.issueWarning);
 router.get('/user/:userId', WarningsController.getUserWarnings);

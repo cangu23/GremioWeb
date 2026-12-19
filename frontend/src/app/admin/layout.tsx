@@ -8,7 +8,22 @@ import { useAuth } from '@/lib/AuthContext';
 import { apiFetch } from '@/lib/api';
 import Link from 'next/link';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
-import { hasAnyRole } from '@gremio-estelar/shared';
+import { canAccessAdminPanel, canModerateContent, isAdminRole, getPrimaryRole } from '@gremio-estelar/shared';
+
+type MinAccess = 'HELPER' | 'MOD' | 'ADMIN';
+
+interface AdminNavItem {
+  href: string;
+  label: string;
+  icon: string;
+  color: string;
+  minAccess: MinAccess;
+}
+
+interface AdminNavSection {
+  section: string;
+  items: AdminNavItem[];
+}
 
 const NAV_ICONS: Record<string, React.ReactNode> = {
   dashboard: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>,
@@ -36,69 +51,75 @@ const NAV_ICONS: Record<string, React.ReactNode> = {
   news: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>,
 };
 
-const adminNavItems = [
+const adminNavItems: AdminNavSection[] = [
   {
     section: 'Panel de Control',
     items: [
-      { href: '/admin', label: 'Dashboard', icon: 'dashboard', color: '#d4af37' },
-      { href: '/admin/logs', label: 'Auditoría (Logs)', icon: 'logs', color: '#00e5ff' },
+      { href: '/admin', label: 'Dashboard', icon: 'dashboard', color: '#d4af37', minAccess: 'HELPER' },
+      { href: '/admin/logs', label: 'Auditoría (Logs)', icon: 'logs', color: '#00e5ff', minAccess: 'ADMIN' },
     ],
   },
   {
     section: 'Bandeja de Solicitudes',
     items: [
-      { href: '/admin/vtuber-requests', label: 'Solicitudes VTuber', icon: 'requests', color: '#ec4899' },
-      { href: '/admin/streamer-requests', label: 'Solicitudes Streamer', icon: 'requests', color: '#38bdf8' },
-      { href: '/admin/pet-requests', label: 'Solicitudes Mascotas', icon: 'requests', color: '#ff9800' },
-      { href: '/admin/codes', label: 'Códigos de Rol', icon: 'codes', color: '#a78bfa' },
+      { href: '/admin/vtuber-requests', label: 'Solicitudes VTuber', icon: 'requests', color: '#ec4899', minAccess: 'MOD' },
+      { href: '/admin/streamer-requests', label: 'Solicitudes Streamer', icon: 'requests', color: '#38bdf8', minAccess: 'MOD' },
+      { href: '/admin/pet-requests', label: 'Solicitudes Mascotas', icon: 'requests', color: '#ff9800', minAccess: 'MOD' },
+      { href: '/admin/codes', label: 'Códigos de Rol', icon: 'codes', color: '#a78bfa', minAccess: 'ADMIN' },
     ],
   },
   {
     section: 'Directorio de Comunidad',
     items: [
-      { href: '/admin/users', label: 'Usuarios', icon: 'users', color: '#a0a0a0' },
-      { href: '/admin/vtubers', label: 'VTubers Oficiales', icon: 'vtubers', color: '#ec4899' },
-      { href: '/admin/streamers', label: 'Streamers Oficiales', icon: 'streamers', color: '#38bdf8' },
-      { href: '/admin/guilds', label: 'Gremios', icon: 'guilds', color: '#10b981' },
+      { href: '/admin/users', label: 'Usuarios', icon: 'users', color: '#a0a0a0', minAccess: 'ADMIN' },
+      { href: '/admin/vtubers', label: 'VTubers Oficiales', icon: 'vtubers', color: '#ec4899', minAccess: 'MOD' },
+      { href: '/admin/streamers', label: 'Streamers Oficiales', icon: 'streamers', color: '#38bdf8', minAccess: 'MOD' },
+      { href: '/admin/guilds', label: 'Gremios', icon: 'guilds', color: '#10b981', minAccess: 'MOD' },
     ],
   },
   {
     section: 'Seguridad & Moderación',
     items: [
-      { href: '/admin/reports', label: 'Reportes', icon: 'reports', color: '#dc143c' },
-      { href: '/admin/warnings', label: 'Advertencias', icon: 'shield', color: '#dc143c' },
-      { href: '/admin/posts', label: 'Publicaciones', icon: 'posts', color: '#a0a0a0' },
-      { href: '/admin/comments', label: 'Comentarios', icon: 'comments', color: '#a0a0a0' },
+      { href: '/admin/reports', label: 'Reportes', icon: 'reports', color: '#dc143c', minAccess: 'HELPER' },
+      { href: '/admin/warnings', label: 'Advertencias', icon: 'shield', color: '#dc143c', minAccess: 'MOD' },
+      { href: '/admin/posts', label: 'Publicaciones', icon: 'posts', color: '#a0a0a0', minAccess: 'MOD' },
+      { href: '/admin/comments', label: 'Comentarios', icon: 'comments', color: '#a0a0a0', minAccess: 'MOD' },
     ],
   },
   {
     section: 'Contenido & Eventos',
     items: [
-      { href: '/admin/events', label: 'Eventos', icon: 'events', color: '#a78bfa' },
-      { href: '/admin/news', label: 'Noticias & Novedades', icon: 'news', color: '#38bdf8' },
-      { href: '/admin/hoshizora-maid', label: 'Hoshizora Maid', icon: 'hoshizora', color: '#fb7185' },
-      { href: '/admin/stickers', label: 'Stickers & Emojis', icon: 'stickers', color: '#34d399' },
+      { href: '/admin/events', label: 'Eventos', icon: 'events', color: '#a78bfa', minAccess: 'MOD' },
+      { href: '/admin/news', label: 'Noticias & Novedades', icon: 'news', color: '#38bdf8', minAccess: 'MOD' },
+      { href: '/admin/hoshizora-maid', label: 'Hoshizora Maid', icon: 'hoshizora', color: '#fb7185', minAccess: 'ADMIN' },
+      { href: '/admin/stickers', label: 'Stickers & Emojis', icon: 'stickers', color: '#34d399', minAccess: 'ADMIN' },
     ],
   },
   {
     section: 'Economía & Finanzas',
     items: [
-      { href: '/admin/finanzas', label: 'Finanzas (35/35/30)', icon: 'economy', color: '#10b981' },
-      { href: '/admin/economy', label: 'Economía Stardust & Planes', icon: 'economy', color: '#fbbf24' },
+      { href: '/admin/finanzas', label: 'Finanzas (35/35/30)', icon: 'economy', color: '#10b981', minAccess: 'ADMIN' },
+      { href: '/admin/economy', label: 'Economía Stardust & Planes', icon: 'economy', color: '#fbbf24', minAccess: 'ADMIN' },
     ],
   },
   {
     section: 'Configuración & Roles',
     items: [
-      { href: '/admin/settings', label: 'Configuración Global', icon: 'settings', color: '#fbbf24' },
-      { href: '/admin/permissions', label: 'Matriz de Permisos', icon: 'matrix', color: '#00e5ff' },
-      { href: '/admin/roles', label: 'Constructor de Roles', icon: 'roles', color: '#ec4899' },
-      { href: '/admin/plans', label: 'Planes Premium', icon: 'plans', color: '#ffd700' },
-      { href: '/admin/badges', label: 'Insignias (Badges)', icon: 'badges', color: '#a78bfa' },
-      { href: '/admin/professions', label: 'Profesiones Base', icon: 'professions', color: '#38bdf8' },
+      { href: '/admin/settings', label: 'Configuración Global', icon: 'settings', color: '#fbbf24', minAccess: 'ADMIN' },
+      { href: '/admin/permissions', label: 'Matriz de Permisos', icon: 'matrix', color: '#00e5ff', minAccess: 'HELPER' },
+      { href: '/admin/roles', label: 'Constructor de Roles', icon: 'roles', color: '#ec4899', minAccess: 'ADMIN' },
+      { href: '/admin/plans', label: 'Planes Premium', icon: 'plans', color: '#ffd700', minAccess: 'ADMIN' },
+      { href: '/admin/badges', label: 'Insignias (Badges)', icon: 'badges', color: '#a78bfa', minAccess: 'ADMIN' },
+      { href: '/admin/professions', label: 'Profesiones Base', icon: 'professions', color: '#38bdf8', minAccess: 'ADMIN' },
     ],
   },
 ];
+
+const hasNavAccess = (role: string | undefined, minAccess: MinAccess): boolean => {
+  if (minAccess === 'ADMIN') return isAdminRole(role);
+  if (minAccess === 'MOD') return canModerateContent(role);
+  return canAccessAdminPanel(role);
+};
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
@@ -116,7 +137,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, []);
 
   useEffect(() => {
-    if (mounted && hasAnyRole(user?.role, ['ADMIN', 'MODERATOR', 'STAFF', 'MOD', 'OWNER'])) {
+    if (mounted && canAccessAdminPanel(user?.role)) {
       apiFetch('/admin/dashboard/stats').then((data) => {
         if (data?.pendingVtuberRequests !== undefined) {
           setPendingRequests(data.pendingVtuberRequests);
@@ -154,11 +175,25 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
   }
 
-  const isStaff = hasAnyRole(user.role, ['ADMIN', 'MODERATOR', 'STAFF', 'MOD', 'OWNER']);
-  if (!isStaff) {
+  const canEnterPanel = canAccessAdminPanel(user.role);
+  if (!canEnterPanel) {
     if (typeof window !== 'undefined') router.push('/');
     return null;
   }
+
+  const visibleNavSections = adminNavItems
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => hasNavAccess(user.role, item.minAccess)),
+    }))
+    .filter((section) => section.items.length > 0);
+
+  const primaryRoleLabel = getPrimaryRole(user.role);
+  const roleColor = isAdminRole(user.role)
+    ? { fg: '#d4af37', bg: 'rgba(212,175,55,0.1)' }
+    : canModerateContent(user.role)
+      ? { fg: '#2196f3', bg: 'rgba(33,150,243,0.1)' }
+      : { fg: '#34d399', bg: 'rgba(52,211,153,0.12)' };
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: '#0a0a0c', color: '#f0f0f5', fontFamily: 'var(--font-sans)' }}>
@@ -190,7 +225,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </Link>
 
         <nav style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          {adminNavItems.map((section) => (
+          {visibleNavSections.map((section) => (
             <div key={section.section}>
               <div style={{ fontSize: '0.65rem', fontWeight: 700, color: '#666', textTransform: 'uppercase', letterSpacing: '0.15em', padding: '0 8px', marginBottom: '10px' }}>
                 {section.section}
@@ -293,11 +328,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#fff' }}>@{user.username}</span>
               <span style={{
                 fontSize: '0.65rem', fontWeight: 800,
-                color: hasAnyRole(user.role, ['ADMIN', 'OWNER']) ? '#d4af37' : '#2196f3',
-                background: hasAnyRole(user.role, ['ADMIN', 'OWNER']) ? 'rgba(212,175,55,0.1)' : 'rgba(33,150,243,0.1)',
+                color: roleColor.fg,
+                background: roleColor.bg,
                 padding: '2px 6px', borderRadius: '4px', textTransform: 'uppercase', letterSpacing: '0.05em'
               }}>
-                {hasAnyRole(user.role, ['ADMIN', 'OWNER']) ? 'SYSADMIN' : 'MODERATOR'}
+                {primaryRoleLabel}
               </span>
             </div>
             <div style={{ width: '36px', height: '36px', border: '1px solid #d4af37', borderRadius: '4px', background: '#111', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.9rem', fontWeight: 800, color: '#d4af37' }}>
