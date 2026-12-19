@@ -864,7 +864,7 @@ function MessengerContent() {
   });
 
   return (
-    <div className="container" style={{ maxWidth: '1240px', paddingTop: '16px', paddingBottom: '0', height: 'calc(100vh - 90px)', display: 'flex', flexDirection: 'column' }}>
+    <div className="container" style={{ maxWidth: '1240px', paddingTop: '16px', paddingBottom: '0', height: 'calc(100dvh - 82px)', display: 'flex', flexDirection: 'column' }}>
       {/* Header */}
       <div style={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -921,6 +921,7 @@ function MessengerContent() {
           .conv-list-hidden { display: none !important; }
           .msg-pane-hidden { display: none !important; }
           .mobile-back-btn { display: inline-flex !important; }
+          .chat-input-form { padding: 10px 12px !important; gap: 6px !important; }
         }
         @keyframes typingDotBounce {
           0%, 80%, 100% { transform: translateY(0); }
@@ -1896,6 +1897,7 @@ function MessengerContent() {
               {/* Input area celestial */}
               <form
                 onSubmit={handleSend}
+                className="chat-input-form"
                 style={{
                   display: 'flex', gap: '10px', alignItems: 'center',
                   padding: '14px 20px',

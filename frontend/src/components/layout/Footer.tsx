@@ -214,7 +214,7 @@ export default function Footer() {
             </span>
           </div>
 
-          <div style={{ display: 'flex', gap: '24px' }}>
+          <div style={{ display: 'flex', gap: '12px 20px', flexWrap: 'wrap', alignItems: 'center' }}>
             {[
               { href: '/terms', label: 'Términos' },
               { href: '/privacy', label: 'Privacidad' },

@@ -192,7 +192,7 @@ function NewsContent() {
             cursor: 'pointer',
             transition: 'transform 0.3s ease, box-shadow 0.3s ease',
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
           }}
         >
           {/* Cover image / gradient fallback */}
@@ -364,7 +364,7 @@ function NewsContent() {
       ) : (
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))',
           gap: '24px',
         }}>
           {articles.map((item) => {

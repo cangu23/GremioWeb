@@ -819,13 +819,7 @@ function ProfileContent() {
         </div>
 
         {/* ===== STATS ROW (CLEAN & FRAMELESS) ===== */}
-        <div style={{
-          maxWidth: '800px', margin: '0 auto 36px',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
-          gap: '0',
-          padding: '12px 0',
-        }}>
+        <div className="profile-stats-grid">
           <button onClick={loadFollowers} style={{
             background: 'none', border: 'none', borderRight: '1px solid rgba(255,255,255,0.08)',
             color: 'var(--text)', cursor: 'pointer',
@@ -908,10 +902,7 @@ function ProfileContent() {
           </div>
         )}
 
-        <div style={{
-          display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap',
-          marginBottom: '40px',
-        }}>
+        <div className="profile-actions-row">
           {!isOwnProfile ? (
             <>
               <button
@@ -1060,12 +1051,7 @@ function ProfileContent() {
         </div>
 
         {/* ===== MAIN CONTENT GRID ===== */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(300px, 380px) 1fr',
-          gap: '24px',
-          alignItems: 'start',
-        }}>
+        <div className="profile-content-grid">
           {/* ===== LEFT COLUMN ===== */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {/* Note Modal */}

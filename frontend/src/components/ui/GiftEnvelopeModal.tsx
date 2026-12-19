@@ -13,21 +13,28 @@ export interface GiftData {
   giftType?: 'STARDUST' | 'PREMIUM' | 'GENERIC';
   planName?: string;
   isAlreadyRead?: boolean;
+  isPendingGift?: boolean;
 }
 
 interface GiftEnvelopeModalProps {
   isOpen: boolean;
   onClose: () => void;
   giftData: GiftData | null;
+  onClaimed?: (notificationId: string) => void;
 }
 
 export default function GiftEnvelopeModal({
   isOpen,
   onClose,
   giftData,
+  onClaimed,
 }: GiftEnvelopeModalProps) {
   const [isOpenState, setIsOpenState] = useState(false);
   const [isOpening, setIsOpening] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const [claimDone, setClaimDone] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const [creditedAmount, setCreditedAmount] = useState<number | null>(null);
   const [fetchedAvatar, setFetchedAvatar] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
 
@@ -38,12 +45,19 @@ export default function GiftEnvelopeModal({
   useEffect(() => {
     if (isOpen && giftData) {
       const isClaimedInStorage = giftData.id && typeof window !== 'undefined' && localStorage.getItem(`gift_claimed_${giftData.id}`) === 'true';
-      if (giftData.isAlreadyRead || isClaimedInStorage) {
+      if (giftData.isPendingGift) {
+        // Pending escrow gift MUST start closed until user taps to open & credit
+        setIsOpenState(false);
+      } else if (giftData.isAlreadyRead || isClaimedInStorage) {
         setIsOpenState(true);
       } else {
         setIsOpenState(false);
       }
       setIsOpening(false);
+      setClaiming(false);
+      setClaimDone(false);
+      setClaimError(null);
+      setCreditedAmount(null);
 
       // Auto-fetch sender profile picture if not provided directly
       setFetchedAvatar(null);
@@ -97,10 +111,41 @@ export default function GiftEnvelopeModal({
     } catch {}
   };
 
+  const executePendingClaim = async () => {
+    if (!giftData?.isPendingGift || !giftData.id || claimDone || claiming) return;
+    setClaiming(true);
+    setClaimError(null);
+    try {
+      const res = await apiFetch(`/ecosystem/stardust/gifts/${giftData.id}/claim`, {
+        method: 'POST',
+      });
+      const payload = res?.data || res;
+      if (typeof payload?.amount === 'number') {
+        setCreditedAmount(payload.amount);
+      }
+      setClaimDone(true);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`gift_claimed_${giftData.id}`, 'true');
+        window.dispatchEvent(new CustomEvent('stardust:updated'));
+        window.dispatchEvent(new Event('stardust-updated'));
+        window.dispatchEvent(new Event('user-refetched'));
+        window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
+      }
+      onClaimed?.(giftData.id);
+    } catch (err: any) {
+      setClaimError(err?.message || 'No se pudo acreditar el regalo. Inténtalo de nuevo.');
+    } finally {
+      setClaiming(false);
+    }
+  };
+
   const handleOpenEnvelope = () => {
     if (isOpenState || isOpening) return;
     setIsOpening(true);
     playOpenAudio();
+    if (giftData?.isPendingGift && giftData.id) {
+      executePendingClaim();
+    }
     setTimeout(() => {
       setIsOpening(false);
       setIsOpenState(true);
@@ -108,20 +153,26 @@ export default function GiftEnvelopeModal({
   };
 
   const isPremium = giftData?.giftType === 'PREMIUM' || (giftData?.title ? giftData.title.toLowerCase().includes('membresía') : false);
-  const isClaimed = (giftData?.id && typeof window !== 'undefined' && localStorage.getItem(`gift_claimed_${giftData.id}`) === 'true') || giftData?.isAlreadyRead;
+  const isClaimed = claimDone || (!giftData?.isPendingGift && ((giftData?.id && typeof window !== 'undefined' && localStorage.getItem(`gift_claimed_${giftData.id}`) === 'true') || giftData?.isAlreadyRead));
 
   const handleClaim = async () => {
+    if (giftData?.isPendingGift && !claimDone) {
+      await executePendingClaim();
+      return;
+    }
     if (giftData?.id && !isClaimed) {
       try {
         if (typeof window !== 'undefined') {
           localStorage.setItem(`gift_claimed_${giftData.id}`, 'true');
         }
         await apiFetch(`/notifications/${giftData.id}/read`, { method: 'PUT' }).catch(() => {});
-        window.dispatchEvent(new Event('notifications-read'));
+        window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
+        window.dispatchEvent(new CustomEvent('stardust:updated'));
         window.dispatchEvent(new Event('stardust-updated'));
         window.dispatchEvent(new Event('user-refetched'));
       } catch {}
     } else {
+      window.dispatchEvent(new CustomEvent('stardust:updated'));
       window.dispatchEvent(new Event('stardust-updated'));
       window.dispatchEvent(new Event('user-refetched'));
     }
@@ -421,14 +472,16 @@ export default function GiftEnvelopeModal({
                 borderRadius: '16px',
                 background: isPremium ? 'rgba(168,85,247,0.12)' : 'rgba(245,158,11,0.12)',
                 border: isPremium ? '1px solid rgba(168,85,247,0.3)' : '1px solid rgba(245,158,11,0.3)',
-                marginBottom: '20px',
+                marginBottom: giftData.message ? '14px' : '20px',
               }}
             >
               <div style={{ fontSize: '0.8rem', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
-                Premio Recibido
+                {claiming ? 'Acreditando tu regalo...' : claimError ? 'Regalo listo para reclamar' : 'Premio Recibido'}
               </div>
               <div style={{ fontSize: '1.6rem', fontWeight: 900, color: isPremium ? '#c084fc' : '#fbbf24' }}>
-                {giftData.amount
+                {creditedAmount !== null
+                  ? `⭐ ${creditedAmount.toLocaleString()} Polvo Estelar`
+                  : giftData.amount
                   ? `⭐ ${(() => {
                       const cleaned = String(giftData.amount).replace(/,/g, '');
                       const num = Number(cleaned);
@@ -438,11 +491,41 @@ export default function GiftEnvelopeModal({
                   ? `✦ Plan ${giftData.planName} (10 Días Premium)`
                   : giftData.title || 'Regalo Estelar'}
               </div>
+              {claimDone && (
+                <div style={{ fontSize: '0.78rem', color: '#34d399', fontWeight: 700, marginTop: '6px' }}>
+                  ✓ ¡Polvo Estelar acreditado en tu cuenta!
+                </div>
+              )}
+              {claimError && (
+                <div style={{ fontSize: '0.78rem', color: '#fca5a5', fontWeight: 600, marginTop: '6px' }}>
+                  {claimError}
+                </div>
+              )}
             </div>
+
+            {giftData.message && (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  background: 'rgba(255,255,255,0.05)',
+                  border: '1px solid rgba(255,255,255,0.1)',
+                  color: '#e5e7eb',
+                  fontSize: '0.88rem',
+                  fontStyle: 'italic',
+                  lineHeight: 1.5,
+                  marginBottom: '18px',
+                  wordBreak: 'break-word',
+                }}
+              >
+                “{giftData.message}”
+              </div>
+            )}
 
             {/* Action Claim Button */}
             <button
               onClick={handleClaim}
+              disabled={claiming}
               style={{
                 width: '100%',
                 padding: '14px',
@@ -454,7 +537,8 @@ export default function GiftEnvelopeModal({
                 color: isPremium ? '#fff' : '#000',
                 fontWeight: 800,
                 fontSize: '1rem',
-                cursor: 'pointer',
+                cursor: claiming ? 'wait' : 'pointer',
+                opacity: claiming ? 0.8 : 1,
                 boxShadow: isPremium ? '0 8px 25px rgba(168,85,247,0.4)' : '0 8px 25px rgba(245,158,11,0.4)',
                 display: 'flex',
                 alignItems: 'center',
@@ -463,7 +547,14 @@ export default function GiftEnvelopeModal({
                 transition: 'all 0.2s ease',
               }}
             >
-              <Check size={20} /> {isClaimed ? '✓ Regalo Reclamado (Cerrar)' : '¡Aceptar y Disfrutar Regalo! ✦'}
+              <Check size={20} />{' '}
+              {claiming
+                ? 'Acreditando regalo...'
+                : claimError
+                ? 'Reintentar acreditar regalo'
+                : isClaimed
+                ? '✓ Regalo Reclamado (Cerrar)'
+                : '¡Aceptar y Disfrutar Regalo! ✦'}
             </button>
           </div>
         )}

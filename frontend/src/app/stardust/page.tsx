@@ -266,7 +266,7 @@ function StardustContent() {
       </div>
 
       {/* TWO COLUMNS: MISSIONS & HISTORY */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '24px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '24px' }}>
         {/* MISSIONS COLUMN */}
         <div className="glass" style={{ padding: '24px', borderRadius: '20px' }}>
           <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>

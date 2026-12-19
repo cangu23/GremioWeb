@@ -3,12 +3,13 @@ import prisma from '../../database/prisma';
 
 export const globalSearch = async (query: string, limit = 5) => {
   if (!query || query.trim().length === 0) {
-    return { users: [], guilds: [], posts: [], events: [] };
+    return { users: [], guilds: [], posts: [], events: [], hashtags: [] };
   }
 
   const q = query.trim();
+  const cleanTag = q.replace(/^#/, '').toLowerCase();
 
-  const [users, guilds, posts, events] = await Promise.all([
+  const [users, guilds, posts, events, hashtags] = await Promise.all([
     // Search users
     prisma.user.findMany({
       where: {
@@ -96,6 +97,23 @@ export const globalSearch = async (query: string, limit = 5) => {
       take: limit,
       orderBy: { date: 'asc' },
     }),
+
+    // Search hashtags with visible posts only
+    cleanTag
+      ? prisma.hashtag.findMany({
+          where: {
+            name: { contains: cleanTag, mode: 'insensitive' as any },
+            posts: { some: { post: { isHidden: false } } },
+          },
+          select: {
+            id: true,
+            name: true,
+            _count: { select: { posts: { where: { post: { isHidden: false } } } } },
+          },
+          orderBy: { posts: { _count: 'desc' } },
+          take: limit,
+        })
+      : Promise.resolve([]),
   ]);
 
   return {
@@ -103,5 +121,6 @@ export const globalSearch = async (query: string, limit = 5) => {
     guilds,
     posts,
     events,
+    hashtags,
   };
 };

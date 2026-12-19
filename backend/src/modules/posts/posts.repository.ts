@@ -128,6 +128,7 @@ export const findPostsByHashtag = (hashtagName: string, page = 1, limit = 20) =>
   const cleanName = (hashtagName || '').toLowerCase().replace(/^#/, '').trim();
   return prisma.post.findMany({
     where: {
+      isHidden: false,
       hashtags: {
         some: { hashtag: { name: cleanName } },
       },
@@ -259,16 +260,36 @@ export const linkPostToHashtag = (postId: string, hashtagId: string) => {
   });
 };
 
+export const replacePostHashtags = async (postId: string, rawTagNames: string[]) => {
+  const uniqueNames = Array.from(
+    new Set(
+      rawTagNames
+        .map(tag => (tag || '').replace(/^#/, '').toLowerCase().trim())
+        .filter(Boolean)
+    )
+  );
+
+  await prisma.postHashtag.deleteMany({ where: { postId } });
+
+  for (const name of uniqueNames) {
+    const hashtag = await findOrCreateHashtag(name);
+    await linkPostToHashtag(postId, hashtag.id).catch((err: any) => {
+      if (err?.code !== 'P2002') throw err;
+    });
+  }
+};
+
 export const findTrendingHashtags = async (limit = 10) => {
   const safeLimit = Math.max(1, Math.min(limit, 30));
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-  // 1. Group recent post-hashtag associations from the last 7 days
+  // 1. Group recent visible post-hashtag associations from the last 7 days
   const recentTagGroups = prisma.postHashtag?.groupBy
     ? await prisma.postHashtag.groupBy({
         by: ['hashtagId'],
         where: {
           post: {
+            isHidden: false,
             createdAt: { gte: sevenDaysAgo },
           },
         },
@@ -298,31 +319,38 @@ export const findTrendingHashtags = async (limit = 10) => {
         name: hashtagMap.get(g.hashtagId) || '',
         _count: { posts: g._count.postId },
       }))
-      .filter(r => r.name);
+      .filter(r => r.name && r._count.posts > 0);
 
     if (results.length >= safeLimit) {
       return results;
     }
 
-    // Fill remaining slots with historical all-time hashtags not in recent
+    // Fill remaining slots with historical visible hashtags not in recent
     const existingIds = new Set(results.map(r => r.id));
     const fallbackLimit = safeLimit - results.length;
     const fallbackHashtags = await prisma.hashtag.findMany({
-      where: { id: { notIn: Array.from(existingIds) } },
+      where: {
+        id: { notIn: Array.from(existingIds) },
+        posts: { some: { post: { isHidden: false } } },
+      },
       take: fallbackLimit,
       orderBy: { posts: { _count: 'desc' } },
-      include: { _count: { select: { posts: true } } },
+      include: { _count: { select: { posts: { where: { post: { isHidden: false } } } } } },
     });
 
-    return [...results, ...fallbackHashtags];
+    return [...results, ...fallbackHashtags.filter(h => (h._count?.posts || 0) > 0)];
   }
 
-  // Fallback: If no activity in last 7 days, return all-time hashtags
-  return prisma.hashtag.findMany({
+  // Fallback: If no activity in last 7 days, return all-time hashtags with visible posts only
+  const allTime = await prisma.hashtag.findMany({
+    where: {
+      posts: { some: { post: { isHidden: false } } },
+    },
     take: safeLimit,
     orderBy: { posts: { _count: 'desc' } },
-    include: { _count: { select: { posts: true } } },
+    include: { _count: { select: { posts: { where: { post: { isHidden: false } } } } } },
   });
+  return allTime.filter(h => (h._count?.posts || 0) > 0);
 };
 
 // ========== MENTIONS ==========

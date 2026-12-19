@@ -574,7 +574,7 @@ function RouletteContent() {
       {/* Main Grid: Wheel + Sidebar */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
         gap: '32px',
         alignItems: 'start',
       }}>
@@ -613,8 +613,9 @@ function RouletteContent() {
           {/* SVG Wheel Box */}
           <div style={{
             position: 'relative',
-            width: `${size}px`,
-            height: `${size}px`,
+            width: `min(${size}px, 100%)`,
+            aspectRatio: '1 / 1',
+            height: 'auto',
             maxWidth: '100%',
           }}>
             <svg
@@ -622,6 +623,9 @@ function RouletteContent() {
               height={size}
               viewBox={`0 0 ${size} ${size}`}
               style={{
+                width: '100%',
+                height: '100%',
+                display: 'block',
                 transform: `rotate(${rotationAngle}deg)`,
                 transformOrigin: 'center center',
                 filter: 'drop-shadow(0 12px 30px rgba(0,0,0,0.5))',

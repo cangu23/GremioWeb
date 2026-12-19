@@ -51,5 +51,12 @@ export const deleteNotification = (id: string, userId: string) =>
 
 export const deleteReadNotifications = (userId: string) =>
   prisma.notification.deleteMany({
-    where: { userId, read: true },
+    where: {
+      userId,
+      read: true,
+      OR: [
+        { referenceId: null },
+        { NOT: { referenceId: { startsWith: 'GIFT_PENDING:' } } },
+      ],
+    },
   });

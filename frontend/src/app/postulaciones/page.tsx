@@ -235,7 +235,7 @@ export default function PostulacionesPage() {
             <span style={{ color: '#38bdf8' }}>✦</span> Mis Postulaciones Enviadas
           </h2>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: '14px' }}>
             {myRequests.map(req => {
               const cfg = APPLICATION_ROLES_CONFIG[req.type as ApplicationRole];
               const isApproved = req.status === 'APPROVED';
@@ -308,7 +308,7 @@ export default function PostulacionesPage() {
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '18px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: '18px' }}>
           {configs.map(cfg => {
             const isUserInRole = user?.role?.includes(cfg.role);
             const pendingReq = myRequests.find(r => r.type === cfg.role && r.status === 'PENDING');

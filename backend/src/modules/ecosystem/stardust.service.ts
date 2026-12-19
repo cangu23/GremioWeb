@@ -2,7 +2,11 @@ import prisma from '../../database/prisma';
 import AppError from '../../errors/AppError';
 import { activatePlatformPlan, getEffectivePlan } from '../subscriptions/platform-subscriptions.service';
 import { createNotification } from '../notifications/notifications.repository';
+import { emitNotification } from '../notifications/emit-notification';
 import { hasAnyRole, isStaffRole } from '@gremio-estelar/shared';
+
+export const STARDUST_GIFT_PENDING_PREFIX = 'GIFT_PENDING:';
+export const STARDUST_GIFT_CLAIMED_PREFIX = 'GIFT_CLAIMED:';
 
 // Multipliers by plan/role
 export const PLAN_STARDUST_MULTIPLIERS: Record<string, number> = {
@@ -216,6 +220,14 @@ export const transferStardust = async (
   const transferReasonSender = `Transferencia enviada a @${recipient.username}${message ? `: "${message}"` : ''}`;
   const transferReasonRecipient = `Regalo recibido de @${sender.username}${message ? `: "${message}"` : ''}`;
 
+  const cleanMessage = message ? String(message).trim().slice(0, 300) : '';
+  const pendingPayload = JSON.stringify({
+    amount,
+    senderId: sender.id,
+    senderUsername: sender.username,
+    message: cleanMessage,
+  });
+
   const result = await prisma.$transaction(async (tx) => {
     let newSenderBalance = 999999999;
 
@@ -244,40 +256,138 @@ export const transferStardust = async (
       });
     }
 
-    const updatedRecipient = await tx.user.update({
-      where: { id: recipient.id },
-      data: { stardust: { increment: amount } },
-    });
-
-    await tx.stardustTransaction.create({
+    // Escrow: do NOT credit recipient yet. Funds are held inside the gift
+    // envelope notification until the recipient opens & claims it.
+    const notification = await tx.notification.create({
       data: {
         userId: recipient.id,
-        amount: amount,
-        reason: transferReasonRecipient,
+        type: 'STARDUST_RECEIVED',
+        title: '🎁 ¡Tienes un regalo de Polvo Estelar!',
+        message: `@${sender.username} te ha enviado un regalo de ⭐ ${amount.toLocaleString()} Polvo Estelar${cleanMessage ? `: "${cleanMessage}"` : ''}. ¡Abre el sobre para recibirlo!`,
+        referenceId: `${STARDUST_GIFT_PENDING_PREFIX}${pendingPayload}`,
       },
     });
 
     return {
       newSenderBalance,
-      newRecipientBalance: updatedRecipient.stardust,
+      notification,
     };
   });
 
-  // Send real-time notification to recipient
-  await createNotification({
-    userId: recipient.id,
-    type: 'STARDUST_RECEIVED',
-    title: '⭐ ¡Has recibido Polvo Estelar!',
-    message: `@${sender.username} te ha regalado ⭐ ${amount.toLocaleString()} Polvo Estelar${message ? `: "${message}"` : ''}`,
-    referenceId: sender.id,
-  }).catch(() => {});
+  // Emit real-time notification only after the escrow transaction commits
+  try {
+    emitNotification(result.notification);
+  } catch {}
 
   return {
     success: true,
-    message: `¡Has transferido ⭐ ${amount.toLocaleString()} Polvo Estelar a @${recipient.username} con éxito!`,
+    message: `¡Has enviado un sobre de regalo con ⭐ ${amount.toLocaleString()} Polvo Estelar a @${recipient.username}!`,
     newBalance: result.newSenderBalance,
     recipient: recipient.username,
+    pendingClaim: true,
+    notificationId: result.notification.id,
   };
+};
+
+export const claimStardustGift = async (userId: string, notificationId: string) => {
+  if (!notificationId || !notificationId.trim()) {
+    throw new AppError('Identificador de regalo inválido', 400);
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const notif = await tx.notification.findUnique({
+      where: { id: notificationId },
+    });
+
+    if (!notif || notif.userId !== userId || notif.type !== 'STARDUST_RECEIVED') {
+      throw new AppError('Regalo no encontrado', 404);
+    }
+
+    if (!notif.referenceId || !notif.referenceId.startsWith(STARDUST_GIFT_PENDING_PREFIX)) {
+      if (!notif.read) {
+        await tx.notification.update({
+          where: { id: notif.id },
+          data: { read: true },
+        });
+      }
+      return {
+        success: true,
+        claimed: false,
+        alreadyClaimed: true,
+        message: 'Este regalo ya fue acreditado anteriormente.',
+      };
+    }
+
+    let payload: {
+      amount?: number;
+      senderId?: string;
+      senderUsername?: string;
+      message?: string;
+    };
+    try {
+      payload = JSON.parse(notif.referenceId.slice(STARDUST_GIFT_PENDING_PREFIX.length));
+    } catch {
+      throw new AppError('Los datos del regalo están dañados.', 500);
+    }
+
+    const amount = Number(payload.amount);
+    if (!Number.isInteger(amount) || amount <= 0) {
+      throw new AppError('La cantidad del regalo no es válida.', 400);
+    }
+
+    const senderId = payload.senderId || 'unknown';
+    const senderUsername = payload.senderUsername || 'Amigo Estelar';
+    const giftMessage = payload.message ? String(payload.message) : '';
+    const claimedRef = `${STARDUST_GIFT_CLAIMED_PREFIX}${senderId}:${amount}`;
+
+    // Atomic CAS lock prevents double-crediting under concurrent claim calls
+    const lock = await tx.notification.updateMany({
+      where: {
+        id: notif.id,
+        userId,
+        referenceId: notif.referenceId,
+      },
+      data: {
+        referenceId: claimedRef,
+        read: true,
+      },
+    });
+
+    if (lock.count === 0) {
+      return {
+        success: true,
+        claimed: false,
+        alreadyClaimed: true,
+        amount,
+        message: 'Este regalo ya fue reclamado.',
+      };
+    }
+
+    const updatedUser = await tx.user.update({
+      where: { id: userId },
+      data: { stardust: { increment: amount } },
+      select: { stardust: true },
+    });
+
+    const reason = `Regalo recibido de @${senderUsername}${giftMessage ? `: "${giftMessage}"` : ''}`;
+    await tx.stardustTransaction.create({
+      data: {
+        userId,
+        amount,
+        reason,
+      },
+    });
+
+    return {
+      success: true,
+      claimed: true,
+      alreadyClaimed: false,
+      amount,
+      newBalance: updatedUser.stardust,
+      senderUsername,
+      giftMessage: giftMessage || undefined,
+    };
+  });
 };
 
 export const giftPlatformPlanWithStardust = async (

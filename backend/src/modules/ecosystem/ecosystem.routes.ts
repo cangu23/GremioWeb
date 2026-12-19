@@ -15,6 +15,7 @@ router.use(authenticate);
 router.get('/stardust', EcosystemController.getStardust);
 router.get('/stardust/balance', EcosystemController.getStardustBalance);
 router.post('/stardust/transfer', stardustRateLimiter, EcosystemController.transferStardust);
+router.post('/stardust/gifts/:notificationId/claim', stardustRateLimiter, EcosystemController.claimStardustGift);
 router.post('/stardust/admin-grant', stardustRateLimiter, EcosystemController.grantAdminStardust);
 router.post('/stardust/gift-plan', stardustRateLimiter, EcosystemController.giftPlan);
 

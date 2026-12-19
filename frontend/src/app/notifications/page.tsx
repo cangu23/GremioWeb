@@ -398,27 +398,53 @@ function NotificationsContent() {
             const { icon, color } = getTypeIcon(n.type);
 
             const isGift = n.type === 'STARDUST_RECEIVED' || n.type === 'GIFT_PLAN_RECEIVED' || Boolean(n.title?.includes('Regalo')) || Boolean(n.title?.includes('Polvo Estelar'));
+            const isPendingGift = isGift && Boolean(n.referenceId?.startsWith('GIFT_PENDING:'));
 
             const handleClick = async () => {
-              if (!n.read) await handleMarkAsRead(n.id);
               if (isGift) {
-                const senderMatch = n.message?.match(/@([a-zA-Z0-9_.-]+)/);
-                const senderName = senderMatch ? senderMatch[1] : 'Amigo Estelar';
-                const msgMatch = n.message?.match(/:\s*"([^"]+)"/);
-                const amountMatch = n.message?.match(/(?:⭐|✦|Stardust)\s*([\d,.]+)/i);
+                let senderName = 'Amigo Estelar';
+                let amount: string | number | undefined;
+                let message: string | undefined;
+
+                if (isPendingGift && n.referenceId) {
+                  try {
+                    const parsed = JSON.parse(n.referenceId.slice('GIFT_PENDING:'.length));
+                    if (parsed?.senderUsername) senderName = parsed.senderUsername;
+                    if (parsed?.amount) amount = parsed.amount;
+                    if (parsed?.message) message = parsed.message;
+                  } catch {}
+                }
+
+                if (!amount) {
+                  const amountMatch = n.message?.match(/(?:⭐|✦|Stardust)\s*([\d,.]+)/i);
+                  if (amountMatch) amount = amountMatch[1];
+                }
+                if (senderName === 'Amigo Estelar') {
+                  const senderMatch = n.message?.match(/@([a-zA-Z0-9_.-]+)/);
+                  if (senderMatch) senderName = senderMatch[1];
+                }
+                if (!message) {
+                  const msgMatch = n.message?.match(/:\s*"([^"]+)"/);
+                  if (msgMatch) message = msgMatch[1];
+                }
+
+                // Do NOT mark pending escrow gifts as read before opening the envelope
+                if (!isPendingGift && !n.read) await handleMarkAsRead(n.id);
 
                 setGiftEnvelopeData({
                   id: n.id,
-                  isAlreadyRead: n.read,
+                  isAlreadyRead: isPendingGift ? false : n.read,
+                  isPendingGift,
                   title: n.title,
                   senderName,
-                  amount: amountMatch ? amountMatch[1] : undefined,
-                  message: msgMatch ? msgMatch[1] : undefined,
+                  amount,
+                  message,
                   giftType: n.type === 'GIFT_PLAN_RECEIVED' ? 'PREMIUM' : 'STARDUST',
                 });
                 setShowGiftEnvelope(true);
                 return;
               }
+              if (!n.read) await handleMarkAsRead(n.id);
               if (link) router.push(link);
             };
 
@@ -432,10 +458,10 @@ function NotificationsContent() {
                   display: 'flex',
                   alignItems: 'center',
                   gap: '16px',
-                  cursor: link ? 'pointer' : 'default',
-                  borderLeft: n.read ? '3px solid transparent' : `3px solid ${color}`,
-                  background: n.read ? 'rgba(255,255,255,0.02)' : `${color}0d`,
-                  opacity: n.read ? 0.72 : 1,
+                  cursor: link || isGift ? 'pointer' : 'default',
+                  borderLeft: isPendingGift ? '3px solid #fbbf24' : n.read ? '3px solid transparent' : `3px solid ${color}`,
+                  background: isPendingGift ? 'rgba(251,191,36,0.08)' : n.read ? 'rgba(255,255,255,0.02)' : `${color}0d`,
+                  opacity: n.read && !isPendingGift ? 0.72 : 1,
                   transition: 'all 0.2s ease',
                   position: 'relative',
                 }}
@@ -459,9 +485,24 @@ function NotificationsContent() {
                 </div>
 
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px', flexWrap: 'wrap' }}>
                     <strong style={{ fontSize: '0.95rem', color: '#fff', wordBreak: 'break-word' }}>{n.title}</strong>
-                    {!n.read && (
+                    {isPendingGift && (
+                      <span
+                        style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 800,
+                          color: '#000',
+                          background: 'linear-gradient(135deg, #fbbf24, #f59e0b)',
+                          padding: '2px 8px',
+                          borderRadius: '999px',
+                          flexShrink: 0,
+                        }}
+                      >
+                        🎁 Toca para abrir
+                      </span>
+                    )}
+                    {!n.read && !isPendingGift && (
                       <span
                         style={{
                           width: '8px',
@@ -487,7 +528,7 @@ function NotificationsContent() {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                  {!n.read && (
+                  {!n.read && !isPendingGift && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -505,21 +546,23 @@ function NotificationsContent() {
                     </button>
                   )}
 
-                  <button
-                    onClick={(e) => handleDeleteNotification(n.id, e)}
-                    style={{
-                      background: 'none', border: 'none', color: 'var(--text-muted)',
-                      cursor: 'pointer', padding: '6px', borderRadius: '6px',
-                      fontSize: '0.85rem', opacity: 0.5, transition: 'all 0.2s',
-                    }}
-                    onMouseEnter={e => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.color = '#ff4d6a'; }}
-                    onMouseLeave={e => { e.currentTarget.style.opacity = '0.5'; e.currentTarget.style.color = 'var(--text-muted)'; }}
-                    title="Eliminar notificación"
-                  >
-                    🗑️
-                  </button>
+                  {!isPendingGift && (
+                    <button
+                      onClick={(e) => handleDeleteNotification(n.id, e)}
+                      style={{
+                        background: 'none', border: 'none', color: 'var(--text-muted)',
+                        cursor: 'pointer', padding: '6px', borderRadius: '6px',
+                        fontSize: '0.85rem', opacity: 0.5, transition: 'all 0.2s',
+                      }}
+                      onMouseEnter={e => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.color = '#ff4d6a'; }}
+                      onMouseLeave={e => { e.currentTarget.style.opacity = '0.5'; e.currentTarget.style.color = 'var(--text-muted)'; }}
+                      title="Eliminar notificación"
+                    >
+                      🗑️
+                    </button>
+                  )}
 
-                  {link && (
+                  {link && !isPendingGift && (
                     <span style={{ color: color, fontSize: '0.9rem', fontWeight: 700 }}>
                       →
                     </span>
@@ -552,6 +595,19 @@ function NotificationsContent() {
         isOpen={showGiftEnvelope}
         onClose={() => setShowGiftEnvelope(false)}
         giftData={giftEnvelopeData}
+        onClaimed={(notifId) => {
+          const target = notifications.find(item => item.id === notifId);
+          setNotifications(prev =>
+            prev.map(item =>
+              item.id === notifId
+                ? { ...item, read: true, referenceId: 'GIFT_CLAIMED' }
+                : item
+            )
+          );
+          if (target && !target.read) {
+            setTotalUnread(prev => Math.max(0, prev - 1));
+          }
+        }}
       />
     </>
   );

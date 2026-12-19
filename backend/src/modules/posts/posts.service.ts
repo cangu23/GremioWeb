@@ -50,14 +50,18 @@ export const createPost = async (payload: CreatePostPayload, userId: string, men
   });
 
   // Process hashtags with full Unicode support (Spanish accents, ñ, kana/kanji)
+  // Deduplicate to avoid P2002 on composite PK (postId, hashtagId)
   const hashtagRegex = /#([\p{L}\p{N}_]+)/gu;
   const hashtags = cleanContent ? cleanContent.match(hashtagRegex) : null;
   if (hashtags) {
-    for (const tag of hashtags) {
-      const name = tag.slice(1).toLowerCase().trim(); // Remove # and normalize
-      if (!name) continue;
+    const uniqueNames = Array.from(
+      new Set(hashtags.map(tag => tag.slice(1).toLowerCase().trim()).filter(Boolean))
+    );
+    for (const name of uniqueNames) {
       const hashtag = await PostsRepository.findOrCreateHashtag(name);
-      await PostsRepository.linkPostToHashtag(post.id, hashtag.id);
+      await PostsRepository.linkPostToHashtag(post.id, hashtag.id).catch((err: any) => {
+        if (err?.code !== 'P2002') throw err;
+      });
     }
   }
 
@@ -326,6 +330,13 @@ export const updatePost = async (postId: string, payload: { content?: string; me
   if (payload.mediaUrl !== undefined) updateData.mediaUrl = payload.mediaUrl;
 
   const updated = await PostsRepository.updatePost(postId, updateData);
+  if (payload.content !== undefined) {
+    const hashtagRegex = /#([\p{L}\p{N}_]+)/gu;
+    const extracted = payload.content ? payload.content.match(hashtagRegex) || [] : [];
+    await PostsRepository.replacePostHashtags(postId, extracted);
+    const refreshed = await PostsRepository.findPostById(postId);
+    if (refreshed) return formatPost(refreshed);
+  }
   return formatPost(updated);
 };
 
@@ -704,10 +715,11 @@ export const searchHashtags = async (query: string, limit = 8) => {
   return prisma.hashtag.findMany({
     where: {
       name: { contains: cleanQ, mode: 'insensitive' as any },
+      posts: { some: { post: { isHidden: false } } },
     },
     take: limit,
     orderBy: { posts: { _count: 'desc' } },
-    include: { _count: { select: { posts: true } } },
+    include: { _count: { select: { posts: { where: { post: { isHidden: false } } } } } },
   });
 };
 

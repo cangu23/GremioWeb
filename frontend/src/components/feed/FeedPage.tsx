@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useAuth } from '@/lib/AuthContext';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, clearApiCache } from '@/lib/api';
 import { connectSocket } from '@/lib/socket-client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -270,6 +270,14 @@ function HomeContent() {
 
   const handlePostCreated = (post: any) => {
     setPosts(prev => [post, ...prev]);
+    if (typeof post?.content === 'string' && post.content.includes('#')) {
+      clearApiCache();
+      apiFetch('/posts/hashtags/trending?limit=8', {})
+        .then((tags) => {
+          if (Array.isArray(tags)) setTrendingHashtags(tags);
+        })
+        .catch(() => {});
+    }
   };
 
   if (isLoading) {
@@ -542,6 +550,7 @@ function HomeContent() {
                 key={tag.id}
                 type="button"
                 onClick={() => {
+                  prevUrlTagRef.current = tag.name;
                   setFilterTag(tag.name);
                   if (typeof window !== 'undefined') {
                     window.history.pushState(null, '', `/?tag=${encodeURIComponent(tag.name)}`);
@@ -833,6 +842,46 @@ function HomeContent() {
 
       {/* ===== CENTER FEED ===== */}
       <div className="home-feed-center" style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        {/* Mobile/Tablet Trending Hashtags Strip */}
+        {trendingHashtags.length > 0 && (
+          <div className="glass mobile-trending-strip">
+            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+              Tendencias:
+            </span>
+            {trendingHashtags.map((tag) => {
+              const isActive = filterTag === tag.name;
+              return (
+                <button
+                  key={tag.id}
+                  type="button"
+                  onClick={() => {
+                    prevUrlTagRef.current = tag.name;
+                    setFilterTag(tag.name);
+                    if (typeof window !== 'undefined') {
+                      window.history.pushState(null, '', `/?tag=${encodeURIComponent(tag.name)}`);
+                    }
+                  }}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    border: isActive ? '1px solid var(--primary)' : '1px solid rgba(139,92,246,0.28)',
+                    background: isActive ? 'rgba(139,92,246,0.25)' : 'rgba(139,92,246,0.1)',
+                    color: isActive ? '#fff' : '#c4b5fd',
+                    fontSize: '0.76rem',
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    cursor: 'pointer',
+                  }}
+                >
+                  #{tag.name}
+                  <span style={{ opacity: 0.7, marginLeft: '5px', fontWeight: 600 }}>{tag._count.posts}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Active Tag Filter Banner */}
         {filterTag && (
           <div
@@ -863,6 +912,7 @@ function HomeContent() {
             <button
               type="button"
               onClick={() => {
+                prevUrlTagRef.current = null;
                 setFilterTag(null);
                 if (typeof window !== 'undefined') {
                   window.history.pushState(null, '', '/');

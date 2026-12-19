@@ -1,6 +1,7 @@
 import { NOTIFICATION_TYPES } from '@gremio-estelar/shared';
 import * as NotificationsRepository from './notifications.repository';
 import prisma from '../../database/prisma';
+import AppError from '../../errors/AppError';
 
 export const getMyNotifications = async (userId: string, limit = 50, skip = 0) => {
   return NotificationsRepository.findNotificationsByUser(userId, limit, skip);
@@ -23,6 +24,13 @@ export const markAllAsRead = async (userId: string) => {
 };
 
 export const deleteNotification = async (notificationId: string, userId: string) => {
+  const notif = await NotificationsRepository.findNotificationById(notificationId);
+  if (notif && notif.userId === userId && notif.referenceId?.startsWith('GIFT_PENDING:')) {
+    throw new AppError(
+      'Debes abrir y reclamar tu regalo de Polvo Estelar antes de eliminar esta notificación.',
+      400
+    );
+  }
   return NotificationsRepository.deleteNotification(notificationId, userId);
 };
 

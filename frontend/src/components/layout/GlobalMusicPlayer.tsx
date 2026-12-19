@@ -18,6 +18,7 @@ const AUDIO_SRC = '/audio/stelar.mp3';
 export default function GlobalMusicPlayer() {
   const pathname = usePathname();
   const isAuthPage = pathname === '/login' || pathname === '/register';
+  const isChatPage = pathname?.startsWith('/chat');
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const barsRef = useRef<(HTMLSpanElement | null)[]>([]);
@@ -184,7 +185,7 @@ export default function GlobalMusicPlayer() {
       aria-label={playing ? 'Silenciar música estelar' : 'Reproducir música estelar'}
       aria-pressed={playing}
       title={playing ? 'Silenciar música estelar' : 'Reproducir música estelar'}
-      className="global-music-capsule"
+      className={isChatPage ? 'global-music-capsule global-music-capsule--chat' : 'global-music-capsule'}
       style={{
         position: 'fixed',
         top: isAuthPage ? '22px' : undefined,
@@ -322,6 +323,15 @@ export default function GlobalMusicPlayer() {
           transform: translateY(-1px);
           border-color: rgba(232, 199, 122, 0.55);
           box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6), 0 0 22px rgba(212, 175, 55, 0.2);
+        }
+        @media (max-width: 768px) {
+          .global-music-capsule--chat {
+            top: 66px !important;
+            right: 12px !important;
+            left: auto !important;
+            bottom: auto !important;
+            transform-origin: top right !important;
+          }
         }
         @media (max-width: 600px) {
           .music-capsule-label {

@@ -387,7 +387,7 @@ function DashboardContent() {
       </div>
 
       {/* ===== PROGRESO Y ACCIONES ===== */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '24px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))', gap: '24px' }}>
         {/* XP Card */}
         {gami && xpProgress && (
           <div className="glass-card glass-card--accent">

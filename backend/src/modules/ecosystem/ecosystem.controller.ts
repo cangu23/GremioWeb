@@ -28,6 +28,12 @@ export const transferStardust = async (req: any, res: Response) => {
   res.json({ ...result, data: result });
 };
 
+export const claimStardustGift = async (req: any, res: Response) => {
+  const userId = req.user!.id;
+  const result = await StardustService.claimStardustGift(userId, String(req.params.notificationId));
+  res.json({ ...result, data: result });
+};
+
 export const grantAdminStardust = async (req: any, res: Response) => {
   if (!hasAnyRole(req.user?.role, ['ADMIN'])) {
     throw new AppError('Acceso denegado. Solo administradores.', 403);

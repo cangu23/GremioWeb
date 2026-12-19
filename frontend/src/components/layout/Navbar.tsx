@@ -168,6 +168,11 @@ function useNavbarState(user: { id: string } | null, isLoading: boolean) {
     // otros componentes (ej. la página /notifications) del socket compartido.
     const handleNewNotif = (notif: any) => {
       setUnreadCount(prev => prev + 1);
+      const isPendingGift = Boolean(notif?.referenceId?.startsWith('GIFT_PENDING:'));
+      if (isPendingGift) {
+        showToast('🎁 ¡Tienes un regalo de Polvo Estelar por abrir!', 'success');
+        return;
+      }
       const toastMsg = notif?.title || 'Nueva notificación';
       showToast(toastMsg, 'success');
       window.dispatchEvent(new CustomEvent('stardust:updated'));
@@ -254,7 +259,8 @@ function SearchModal({ onClose }: { onClose: () => void }) {
     guilds: any[];
     posts: any[];
     events: any[];
-  }>({ users: [], guilds: [], posts: [], events: [] });
+    hashtags: any[];
+  }>({ users: [], guilds: [], posts: [], events: [], hashtags: [] });
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -262,7 +268,7 @@ function SearchModal({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     if (!query.trim()) {
-      setResults({ users: [], guilds: [], posts: [], events: [] });
+      setResults({ users: [], guilds: [], posts: [], events: [], hashtags: [] });
       setSearching(false);
       return;
     }
@@ -270,9 +276,15 @@ function SearchModal({ onClose }: { onClose: () => void }) {
     const timer = setTimeout(async () => {
       try {
         const data = await apiFetch(`/search?q=${encodeURIComponent(query.trim())}&limit=4`, {});
-        setResults(data || { users: [], guilds: [], posts: [], events: [] });
+        setResults({
+          users: data?.users || [],
+          guilds: data?.guilds || [],
+          posts: data?.posts || [],
+          events: data?.events || [],
+          hashtags: data?.hashtags || [],
+        });
       } catch {
-        setResults({ users: [], guilds: [], posts: [], events: [] });
+        setResults({ users: [], guilds: [], posts: [], events: [], hashtags: [] });
       } finally {
         setSearching(false);
       }
@@ -287,7 +299,12 @@ function SearchModal({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener('keydown', handler);
   }, [onClose]);
 
-  const totalResults = results.users.length + results.guilds.length + results.posts.length + results.events.length;
+  const totalResults =
+    results.users.length +
+    results.guilds.length +
+    results.posts.length +
+    results.events.length +
+    results.hashtags.length;
 
   return (
     <div
@@ -423,6 +440,32 @@ function SearchModal({ onClose }: { onClose: () => void }) {
               </div>
             )}
 
+            {results.hashtags.length > 0 && (
+              <div>
+                <div style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: '#c084fc', marginBottom: '6px' }}>Hashtags / Tendencias</div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {results.hashtags.map(h => (
+                    <Link
+                      key={h.id}
+                      href={`/?tag=${encodeURIComponent(h.name)}`}
+                      onClick={onClose}
+                      style={{
+                        display: 'inline-flex', alignItems: 'center', gap: '6px',
+                        padding: '5px 12px', borderRadius: '999px',
+                        background: 'rgba(139,92,246,0.14)', border: '1px solid rgba(139,92,246,0.3)',
+                        color: '#c4b5fd', textDecoration: 'none', fontSize: '0.8rem', fontWeight: 700,
+                      }}
+                    >
+                      <span>#{h.name}</span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.72rem', fontWeight: 600 }}>
+                        {h._count?.posts || 0}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {results.posts.length > 0 && (
               <div>
                 <div style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: '#4caf50', marginBottom: '4px' }}>Publicaciones</div>
@@ -509,7 +552,7 @@ function NotificationsDropdown({ unreadCount }: { unreadCount: number }) {
       {open && (
         <div style={{
           position: 'absolute', top: '100%', right: 0, marginTop: '8px',
-          width: '380px', maxWidth: 'calc(100vw - 24px)', zIndex: 1000,
+          width: 'min(380px, calc(100vw - 24px))', zIndex: 1000,
           background: 'rgba(18,15,30,0.98)', backdropFilter: 'blur(24px)', border: '1px solid rgba(168,85,247,0.25)', borderRadius: '16px',
           boxShadow: '0 12px 40px rgba(0,0,0,0.6)', padding: '12px',
           animation: 'slideDown 0.15s ease',
@@ -565,21 +608,30 @@ function NotificationsDropdown({ unreadCount }: { unreadCount: number }) {
             <div style={{ padding: '16px 0', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>Sin notificaciones recientes</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '420px', overflowY: 'auto', paddingRight: '2px' }}>
-              {notifs.map(n => (
+              {notifs.map(n => {
+                const isGift = n.type === 'STARDUST_RECEIVED' || n.type === 'GIFT_PLAN_RECEIVED' || n.title?.includes('Regalo') || n.title?.includes('Polvo Estelar');
+                const isPendingGift = isGift && Boolean(n.referenceId?.startsWith('GIFT_PENDING:'));
+                return (
                 <div
                   key={n.id}
                   onClick={async () => {
                     setOpen(false);
-                    if (!n.read) {
-                      setNotifs(prev => prev.map(item => item.id === n.id ? { ...item, read: true } : item));
-                      window.dispatchEvent(new CustomEvent('notifications-read', { detail: { delta: -1 } }));
-                      await apiFetch(`/notifications/${n.id}/read`, { method: 'PUT' }).catch(() => {});
-                      window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
-                    }
-                    const isGift = n.type === 'STARDUST_RECEIVED' || n.type === 'GIFT_PLAN_RECEIVED' || n.title?.includes('Regalo') || n.title?.includes('Polvo Estelar');
                     if (isGift) {
+                      // Pending escrow gifts are only marked read once opened & claimed
+                      if (!isPendingGift && !n.read) {
+                        setNotifs(prev => prev.map(item => item.id === n.id ? { ...item, read: true } : item));
+                        window.dispatchEvent(new CustomEvent('notifications-read', { detail: { delta: -1 } }));
+                        await apiFetch(`/notifications/${n.id}/read`, { method: 'PUT' }).catch(() => {});
+                        window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
+                      }
                       window.dispatchEvent(new CustomEvent('open-gift-envelope', { detail: n }));
                     } else {
+                      if (!n.read) {
+                        setNotifs(prev => prev.map(item => item.id === n.id ? { ...item, read: true } : item));
+                        window.dispatchEvent(new CustomEvent('notifications-read', { detail: { delta: -1 } }));
+                        await apiFetch(`/notifications/${n.id}/read`, { method: 'PUT' }).catch(() => {});
+                        window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
+                      }
                       const type = (n.type || '').toUpperCase();
                       const ref = n.referenceId;
                       let link: string | null = null;
@@ -612,12 +664,12 @@ function NotificationsDropdown({ unreadCount }: { unreadCount: number }) {
                   }}
                   style={{
                     padding: '9px 10px', borderRadius: '10px', cursor: 'pointer',
-                    background: n.read ? 'transparent' : 'rgba(139,92,246,0.1)',
-                    border: '1px solid rgba(255,255,255,0.03)',
+                    background: isPendingGift ? 'rgba(251,191,36,0.1)' : n.read ? 'transparent' : 'rgba(139,92,246,0.1)',
+                    border: isPendingGift ? '1px solid rgba(251,191,36,0.3)' : '1px solid rgba(255,255,255,0.03)',
                     transition: 'all 0.15s',
                   }}
                   onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255,255,255,0.06)')}
-                  onMouseLeave={e => (e.currentTarget.style.background = n.read ? 'transparent' : 'rgba(139,92,246,0.1)')}
+                  onMouseLeave={e => (e.currentTarget.style.background = isPendingGift ? 'rgba(251,191,36,0.1)' : n.read ? 'transparent' : 'rgba(139,92,246,0.1)')}
                 >
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
                     <div style={{
@@ -633,9 +685,17 @@ function NotificationsDropdown({ unreadCount }: { unreadCount: number }) {
                       </svg>
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px' }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
                         <div style={{ fontWeight: 600, fontSize: '0.82rem', color: '#fff', wordBreak: 'break-word', lineHeight: 1.3 }}>{n.title}</div>
-                        {!n.read && (
+                        {isPendingGift ? (
+                          <span style={{
+                            fontSize: '0.62rem', fontWeight: 800, color: '#000',
+                            background: 'linear-gradient(135deg, #fbbf24, #f59e0b)',
+                            padding: '1px 6px', borderRadius: '999px', flexShrink: 0,
+                          }}>
+                            🎁 Sin abrir
+                          </span>
+                        ) : !n.read && (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0, marginTop: '1px' }}>
                             <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#c084fc', boxShadow: '0 0 6px #c084fc' }} />
                             <button
@@ -669,7 +729,8 @@ function NotificationsDropdown({ unreadCount }: { unreadCount: number }) {
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1114,43 +1175,28 @@ const menuItemStyle: React.CSSProperties = {
 // ==========================================================================
 // AuthNav — redesigned with unique icons, no sidebar duplicates
 // ==========================================================================
-function AuthNav({ closeMenu, isMobile, unreadCount, dmUnreadCount, equippedBadge }: {
+function AuthNav({
+  closeMenu,
+  isMobile,
+  unreadCount,
+  dmUnreadCount,
+  equippedBadge,
+  onOpenSearch,
+  onOpenStardust,
+  theme,
+  toggleTheme,
+}: {
   closeMenu?: () => void;
   isMobile?: boolean;
   unreadCount: number;
   dmUnreadCount: number;
   equippedBadge: { icon: string; label: string } | null;
+  onOpenSearch: () => void;
+  onOpenStardust: () => void;
+  theme: 'dark' | 'light';
+  toggleTheme: () => void;
 }) {
   const { user, logout } = useAuth();
-  const [showSearch, setShowSearch] = useState(false);
-  const [showStardustModal, setShowStardustModal] = useState(false);
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-
-  useEffect(() => {
-    const saved = localStorage.getItem('gremio_theme') as 'dark' | 'light' | null;
-    if (saved) {
-      setTheme(saved);
-      document.documentElement.setAttribute('data-theme', saved);
-    }
-  }, []);
-
-  const toggleTheme = () => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(nextTheme);
-    localStorage.setItem('gremio_theme', nextTheme);
-    document.documentElement.setAttribute('data-theme', nextTheme);
-  };
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-        e.preventDefault();
-        setShowSearch(prev => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
 
   const iconBtn: React.CSSProperties = {
     padding: '7px', borderRadius: '8px', border: 'none',
@@ -1170,9 +1216,7 @@ function AuthNav({ closeMenu, isMobile, unreadCount, dmUnreadCount, equippedBadg
     if (isMobile) {
       return (
         <>
-          {showSearch && <SearchModal onClose={() => setShowSearch(false)} />}
-          <StardustStatsModal isOpen={showStardustModal} onClose={() => setShowStardustModal(false)} />
-          <button onClick={() => { setShowSearch(true); closeMenu?.(); }} style={{
+          <button onClick={() => { onOpenSearch(); closeMenu?.(); }} style={{
             ...mobileLink, border: 'none', background: 'transparent', width: '100%', cursor: 'pointer',
             color: 'var(--text-muted)',
           }}
@@ -1186,11 +1230,14 @@ function AuthNav({ closeMenu, isMobile, unreadCount, dmUnreadCount, equippedBadg
           <div style={{ marginBottom: '6px' }}>
             <StardustCardButton
               isMobile
-              onClick={() => { setShowStardustModal(true); closeMenu?.(); }}
+              onClick={() => { onOpenStardust(); closeMenu?.(); }}
             />
           </div>
 
           {[
+            { icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>, label: 'Pase Estelar', href: '/pass' },
+            { icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 20h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2z"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M9 13h6"/><path d="M9 17h6"/></svg>, label: 'Inventario', href: '/inventory' },
+            { icon: <Sparkles size={18} color="#c084fc" />, label: 'Planes VIP', href: '/premium' },
             { icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>, label: 'Noticias & Novedades', href: '/news' },
             { icon: <Calendar size={18} />, label: 'Eventos', href: '/events' },
             { icon: <Shield size={18} />, label: 'Gremios', href: '/guilds' },
@@ -1222,6 +1269,28 @@ function AuthNav({ closeMenu, isMobile, unreadCount, dmUnreadCount, equippedBadg
           ))}
 
           <div style={{ height: '1px', background: 'var(--glass-border)', margin: '4px 0' }} />
+
+          <button
+            type="button"
+            onClick={() => toggleTheme()}
+            style={{
+              ...mobileLink, border: 'none', background: 'transparent', width: '100%', cursor: 'pointer',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <span style={{ display: 'inline-flex', width: '20px', justifyContent: 'center' }}>
+              {theme === 'dark' ? (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+              ) : (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+              )}
+            </span>
+            <span>{theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}</span>
+          </button>
 
           {hasAnyRole(user.role, ['ADMIN', 'MODERATOR', 'STAFF', 'MOD', 'OWNER']) && (
             <Link href="/admin" onClick={closeMenu} style={{ ...mobileLink, color: 'var(--primary)', fontWeight: 600 }}>
@@ -1269,15 +1338,12 @@ function AuthNav({ closeMenu, isMobile, unreadCount, dmUnreadCount, equippedBadg
     // Desktop mode: horizontal icon bar
     return (
       <>
-        {showSearch && <SearchModal onClose={() => setShowSearch(false)} />}
-        <StardustStatsModal isOpen={showStardustModal} onClose={() => setShowStardustModal(false)} />
-
         <StardustCardButton
-          onClick={() => setShowStardustModal(true)}
+          onClick={onOpenStardust}
         />
 
         <button
-          onClick={() => setShowSearch(true)}
+          onClick={onOpenSearch}
           style={iconBtn}
           onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = 'var(--text)'; }}
           onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)'; }}
@@ -1335,14 +1401,23 @@ function AuthNav({ closeMenu, isMobile, unreadCount, dmUnreadCount, equippedBadg
   if (isMobile) {
     return (
       <>
-        {showSearch && <SearchModal onClose={() => setShowSearch(false)} />}
-        <button onClick={() => { setShowSearch(true); closeMenu?.(); }} style={{
+        <button onClick={() => { onOpenSearch(); closeMenu?.(); }} style={{
           display: 'flex', alignItems: 'center', gap: '10px', width: '100%',
           padding: '10px 12px', borderRadius: '8px', border: 'none',
           background: 'transparent', color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 500, cursor: 'pointer',
         }}>
           <span style={{ display: 'inline-flex' }}>{Icons.search}</span>
           <span>Buscar</span>
+        </button>
+        <button type="button" onClick={() => toggleTheme()} style={{
+          display: 'flex', alignItems: 'center', gap: '10px', width: '100%',
+          padding: '10px 12px', borderRadius: '8px', border: 'none',
+          background: 'transparent', color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 500, cursor: 'pointer',
+        }}>
+          <span style={{ display: 'inline-flex', width: '20px', justifyContent: 'center' }}>
+            {theme === 'dark' ? '☀️' : '🌙'}
+          </span>
+          <span>{theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}</span>
         </button>
         <Link href="/login" onClick={closeMenu} style={{
           display: 'flex', alignItems: 'center', gap: '10px',
@@ -1367,8 +1442,7 @@ function AuthNav({ closeMenu, isMobile, unreadCount, dmUnreadCount, equippedBadg
 
   return (
     <>
-      {showSearch && <SearchModal onClose={() => setShowSearch(false)} />}
-      <button onClick={() => setShowSearch(true)} style={{
+      <button onClick={onOpenSearch} style={{
         padding: '7px', borderRadius: '8px', border: 'none',
         background: 'transparent', color: 'var(--text-muted)',
         cursor: 'pointer', display: 'inline-flex', transition: 'all 0.15s',
@@ -1412,10 +1486,39 @@ export default function Navbar() {
   const { user, isLoading } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const [showStardustModal, setShowStardustModal] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const { unreadCount, dmUnreadCount, equippedBadge } = useNavbarState(user, isLoading);
 
   const [globalGiftData, setGlobalGiftData] = useState<GiftData | null>(null);
   const [showGlobalEnvelope, setShowGlobalEnvelope] = useState(false);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('gremio_theme') as 'dark' | 'light' | null;
+    if (saved) {
+      setTheme(saved);
+      document.documentElement.setAttribute('data-theme', saved);
+    }
+  }, []);
+
+  const toggleTheme = () => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    localStorage.setItem('gremio_theme', nextTheme);
+    document.documentElement.setAttribute('data-theme', nextTheme);
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault();
+        setShowSearch(prev => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 20);
@@ -1427,17 +1530,41 @@ export default function Navbar() {
     const handleGiftEvent = (e: any) => {
       if (e.detail) {
         const notif = e.detail;
-        const senderMatch = notif.message?.match(/@([a-zA-Z0-9_.-]+)/);
-        const senderName = senderMatch ? senderMatch[1] : 'Amigo Estelar';
-        const msgMatch = notif.message?.match(/:\s*"([^"]+)"/);
-        const amountMatch = notif.message?.match(/⭐\s*([\d,.]+)/);
+        const isPendingGift = Boolean(notif.referenceId?.startsWith('GIFT_PENDING:'));
+        let senderName = 'Amigo Estelar';
+        let amount: string | number | undefined;
+        let message: string | undefined;
+
+        if (isPendingGift && notif.referenceId) {
+          try {
+            const parsed = JSON.parse(notif.referenceId.slice('GIFT_PENDING:'.length));
+            if (parsed?.senderUsername) senderName = parsed.senderUsername;
+            if (parsed?.amount) amount = parsed.amount;
+            if (parsed?.message) message = parsed.message;
+          } catch {}
+        }
+
+        if (senderName === 'Amigo Estelar') {
+          const senderMatch = notif.message?.match(/@([a-zA-Z0-9_.-]+)/);
+          if (senderMatch) senderName = senderMatch[1];
+        }
+        if (!message) {
+          const msgMatch = notif.message?.match(/:\s*"([^"]+)"/);
+          if (msgMatch) message = msgMatch[1];
+        }
+        if (!amount) {
+          const amountMatch = notif.message?.match(/(?:⭐|✦|Stardust)\s*([\d,.]+)/i);
+          if (amountMatch) amount = amountMatch[1];
+        }
+
         setGlobalGiftData({
           id: notif.id,
-          isAlreadyRead: notif.read,
+          isAlreadyRead: isPendingGift ? false : notif.read,
+          isPendingGift,
           title: notif.title,
           senderName,
-          amount: amountMatch ? amountMatch[1] : undefined,
-          message: msgMatch ? msgMatch[1] : undefined,
+          amount,
+          message,
           giftType: notif.type === 'GIFT_PLAN_RECEIVED' ? 'PREMIUM' : 'STARDUST',
         });
         setShowGlobalEnvelope(true);
@@ -1465,32 +1592,87 @@ export default function Navbar() {
 
           <div className={styles.desktopNav}>
             <ClientOnly fallback={null}>
-              <AuthNav unreadCount={unreadCount} dmUnreadCount={dmUnreadCount} equippedBadge={equippedBadge} />
+              <AuthNav
+                unreadCount={unreadCount}
+                dmUnreadCount={dmUnreadCount}
+                equippedBadge={equippedBadge}
+                onOpenSearch={() => setShowSearch(true)}
+                onOpenStardust={() => setShowStardustModal(true)}
+                theme={theme}
+                toggleTheme={toggleTheme}
+              />
             </ClientOnly>
           </div>
 
-          <button className={styles.hamburger} onClick={() => setMenuOpen(!menuOpen)} aria-label="Abrir navegación principal" aria-expanded={menuOpen}>
-            <span style={{ transform: menuOpen ? 'rotate(45deg) translate(5px, 5px)' : 'none' }} />
-            <span style={{ opacity: menuOpen ? 0 : 1 }} />
-            <span style={{ transform: menuOpen ? 'rotate(-45deg) translate(5px, -5px)' : 'none' }} />
-          </button>
+          <div className={styles.mobileQuickActions}>
+            <button
+              type="button"
+              onClick={() => { setMenuOpen(false); setShowSearch(true); }}
+              style={{
+                padding: '7px', borderRadius: '8px', border: 'none',
+                background: 'transparent', color: 'var(--text-muted)',
+                cursor: 'pointer', display: 'inline-flex',
+              }}
+              aria-label="Buscar en la plataforma"
+            >
+              {Icons.search}
+            </button>
+            <ClientOnly fallback={null}>
+              {user && <NotificationsDropdown unreadCount={unreadCount} />}
+            </ClientOnly>
+            <button
+              className={styles.hamburger}
+              onClick={() => setMenuOpen(!menuOpen)}
+              aria-label="Abrir navegación principal"
+              aria-expanded={menuOpen}
+              style={{ position: 'relative' }}
+            >
+              <span style={{ transform: menuOpen ? 'rotate(45deg) translate(5px, 5px)' : 'none' }} />
+              <span style={{ opacity: menuOpen ? 0 : 1 }} />
+              <span style={{ transform: menuOpen ? 'rotate(-45deg) translate(5px, -5px)' : 'none' }} />
+              {!menuOpen && dmUnreadCount > 0 && (
+                <span style={{
+                  position: 'absolute', top: '-2px', right: '-2px',
+                  width: '8px', height: '8px', borderRadius: '50%',
+                  background: 'var(--secondary)', boxShadow: '0 0 6px rgba(255,0,127,0.6)',
+                }} />
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Mobile: AuthNav renders the mobile menu content directly */}
         {menuOpen && (
           <div className={styles.mobileMenu}>
             <ClientOnly fallback={null}>
-              <AuthNav isMobile closeMenu={() => setMenuOpen(false)} unreadCount={unreadCount} dmUnreadCount={dmUnreadCount} equippedBadge={equippedBadge} />
+              <AuthNav
+                isMobile
+                closeMenu={() => setMenuOpen(false)}
+                unreadCount={unreadCount}
+                dmUnreadCount={dmUnreadCount}
+                equippedBadge={equippedBadge}
+                onOpenSearch={() => setShowSearch(true)}
+                onOpenStardust={() => setShowStardustModal(true)}
+                theme={theme}
+                toggleTheme={toggleTheme}
+              />
             </ClientOnly>
           </div>
         )}
       </nav>
+
+      {/* Modals lifted outside mobileMenu so closing the menu doesn't unmount them */}
+      {showSearch && <SearchModal onClose={() => setShowSearch(false)} />}
+      <StardustStatsModal isOpen={showStardustModal} onClose={() => setShowStardustModal(false)} />
 
       {/* Global Interactive Gift Envelope Modal */}
       <GiftEnvelopeModal
         isOpen={showGlobalEnvelope}
         onClose={() => setShowGlobalEnvelope(false)}
         giftData={globalGiftData}
+        onClaimed={() => {
+          window.dispatchEvent(new CustomEvent('notifications-read', { detail: { sync: true } }));
+        }}
       />
     </>
   );

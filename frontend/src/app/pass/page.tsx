@@ -1264,16 +1264,17 @@ export default function StellarPassPage() {
           <div style={{
             display: 'inline-flex', padding: '4px', borderRadius: '16px',
             background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(255,255,255,0.08)',
+            flexWrap: 'wrap', maxWidth: '100%', gap: '4px',
           }}>
             <button
               onClick={() => setActiveTab('pass')}
               style={{
-                padding: '10px 22px', borderRadius: '12px', border: 'none',
+                padding: '9px 14px', borderRadius: '12px', border: 'none',
                 background: activeTab === 'pass'
                   ? 'linear-gradient(135deg, #38bdf8, #0284c7)'
                   : 'transparent',
                 color: activeTab === 'pass' ? '#fff' : '#a1a1aa',
-                fontWeight: 800, fontSize: '0.88rem',
+                fontWeight: 800, fontSize: '0.84rem',
                 cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px',
                 transition: 'all 0.2s ease',
               }}
@@ -1293,12 +1294,12 @@ export default function StellarPassPage() {
             <button
               onClick={() => setActiveTab('missions')}
               style={{
-                padding: '10px 22px', borderRadius: '12px', border: 'none',
+                padding: '9px 14px', borderRadius: '12px', border: 'none',
                 background: activeTab === 'missions'
                   ? 'linear-gradient(135deg, #a855f7, #7e22ce)'
                   : 'transparent',
                 color: activeTab === 'missions' ? '#fff' : '#a1a1aa',
-                fontWeight: 800, fontSize: '0.88rem',
+                fontWeight: 800, fontSize: '0.84rem',
                 cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px',
                 transition: 'all 0.2s ease',
               }}
