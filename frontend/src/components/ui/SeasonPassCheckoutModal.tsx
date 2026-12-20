@@ -7,6 +7,7 @@ import { apiFetch } from '@/lib/api';
 import { useToast } from '@/lib/ToastContext';
 import { useAuth } from '@/lib/AuthContext';
 import CreatorCodeInput from '@/components/ui/CreatorCodeInput';
+import { KOFI_PASS_URL, KOFI_PASS_BOOST_URL } from '@/lib/kofi';
 
 interface SeasonPassCheckoutModalProps {
   isOpen: boolean;
@@ -329,33 +330,64 @@ export default function SeasonPassCheckoutModal({
             {loading ? 'Canjeando...' : <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Sparkles size={16} /> Canjear Pase por 2,500 Polvo Estelar</span>}
           </button>
         ) : (
-          <button
-            disabled={loading}
-            onClick={() => handleBuyWithPayPal(selectedTier as 'PASS' | 'BOOST')}
-            style={{
-              width: '100%',
-              padding: '14px',
-              borderRadius: '14px',
-              border: 'none',
-              background: selectedTier === 'BOOST'
-                ? 'linear-gradient(135deg, #c084fc, #9333ea)'
-                : 'linear-gradient(135deg, #fbbf24, #f59e0b)',
-              color: '#000',
-              fontWeight: 900,
-              fontSize: '0.95rem',
-              cursor: loading ? 'not-allowed' : 'pointer',
-              boxShadow: selectedTier === 'BOOST'
-                ? '0 0 25px rgba(192, 132, 252, 0.4)'
-                : '0 0 25px rgba(251, 191, 36, 0.4)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-            }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><CreditCard size={16} /> Pagar con PayPal Segura</span>
-            <span>({selectedTier === 'BOOST' ? '$7.99 USD' : '$3.99 USD'})</span>
-          </button>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <button
+              disabled={loading}
+              onClick={() => handleBuyWithPayPal(selectedTier as 'PASS' | 'BOOST')}
+              style={{
+                width: '100%',
+                padding: '14px',
+                borderRadius: '14px',
+                border: 'none',
+                background: selectedTier === 'BOOST'
+                  ? 'linear-gradient(135deg, #c084fc, #9333ea)'
+                  : 'linear-gradient(135deg, #fbbf24, #f59e0b)',
+                color: '#000',
+                fontWeight: 900,
+                fontSize: '0.95rem',
+                cursor: loading ? 'not-allowed' : 'pointer',
+                boxShadow: selectedTier === 'BOOST'
+                  ? '0 0 25px rgba(192, 132, 252, 0.4)'
+                  : '0 0 25px rgba(251, 191, 36, 0.4)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><CreditCard size={16} /> Pagar con PayPal Segura</span>
+              <span>({selectedTier === 'BOOST' ? '$7.99 USD' : '$3.99 USD'})</span>
+            </button>
+
+            <a
+              href={selectedTier === 'BOOST' ? KOFI_PASS_BOOST_URL : KOFI_PASS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                width: '100%',
+                padding: '12px',
+                borderRadius: '14px',
+                border: '1px solid rgba(255, 94, 91, 0.45)',
+                background: 'rgba(255, 94, 91, 0.12)',
+                color: '#fff',
+                fontWeight: 800,
+                fontSize: '0.9rem',
+                textDecoration: 'none',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                boxSizing: 'border-box',
+              }}
+            >
+              ☕ Pagar con Ko-fi / Tarjeta ({selectedTier === 'BOOST' ? '$7.99 USD' : '$3.99 USD'})
+            </a>
+
+            <p style={{ fontSize: '0.72rem', color: '#94a3b8', textAlign: 'center', margin: 0, lineHeight: 1.4 }}>
+              En Ko-fi usa tu mismo correo o escribe tu <strong>@usuario</strong> en el mensaje para activación automática
+              {creatorCode?.trim() ? <> (añade <strong>codigo:{creatorCode.trim()}</strong> para apoyar a tu creador)</> : null}.
+            </p>
+          </div>
         )}
       </div>
     </div>

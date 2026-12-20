@@ -9,6 +9,9 @@ const router = Router();
 // Debe declararse ANTES que las rutas autenticadas.
 router.post('/paypal/webhook', PaymentsController.paypalWebhook);
 
+// Public — Ko-fi webhook (sin autenticación; verifica verification_token en el service).
+router.post('/kofi/webhook', PaymentsController.kofiWebhook);
+
 // Protected - donations (read-only: los pagos se procesan vía PayPal)
 router.get('/donations/me', authenticate, PaymentsController.getDonations);
 router.get('/donations/sent', authenticate, PaymentsController.getDonationsSent);

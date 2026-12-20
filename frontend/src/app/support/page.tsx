@@ -8,6 +8,7 @@ import { apiFetch } from '@/lib/api';
 import { useToast } from '@/lib/ToastContext';
 import ClientOnly from '@/lib/ClientOnly';
 import KofiWidget from '@/components/ui/KofiWidget';
+import { KOFI_MEMBERSHIPS_URL } from '@/lib/kofi';
 
 interface PlanInfo {
   name: string;
@@ -127,7 +128,7 @@ function SupportContent() {
         <h1 style={{ marginBottom: '10px', fontSize: '2.5rem' }}>Apoya a la Comunidad</h1>
         <p style={{ color: 'var(--muted)', marginBottom: '8px', maxWidth: '620px', margin: '0 auto' }}>
           Conviértete en miembro Premium y obtén beneficios exclusivos mientras apoyas
-          a los VTubers de Gremio Estelar. El pago se procesa de forma segura con PayPal.
+          a los VTubers de Gremio Estelar. El pago se procesa de forma segura con PayPal o Ko-fi.
         </p>
       </div>
 
@@ -197,34 +198,57 @@ function SupportContent() {
                   ))}
                 </ul>
               </div>
-              <button
-                onClick={() => handleSubscribe(key)}
-                className="btn"
-                disabled={isCurrent || !!loadingPlan}
-                style={{
-                  marginTop: '24px',
-                  padding: '12px',
-                  width: '100%',
-                  background: isCurrent
-                    ? 'transparent'
-                    : key === 'STELLAR'
-                    ? 'linear-gradient(135deg, #fbbf24, #d97706)'
-                    : key === 'NOVA'
-                    ? 'linear-gradient(135deg, #c084fc, #9333ea)'
-                    : 'linear-gradient(135deg, #38bdf8, #0284c7)',
-                  border: isCurrent ? `1px solid ${theme.badgeBg}` : 'none',
-                  color: isCurrent ? 'var(--muted)' : key === 'STELLAR' ? '#000' : '#fff',
-                  fontWeight: 700,
-                  opacity: isLoading ? 0.7 : 1,
-                  cursor: isCurrent ? 'default' : 'pointer',
-                }}
-              >
-                {isCurrent
-                  ? 'Plan actual ✓'
-                  : isLoading
-                  ? 'Abriendo PayPal...'
-                  : `Suscribirme con PayPal — $${plan?.price ?? priceByKey(key)}/mes`}
-              </button>
+              <div style={{ marginTop: '24px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <button
+                  onClick={() => handleSubscribe(key)}
+                  className="btn"
+                  disabled={isCurrent || !!loadingPlan}
+                  style={{
+                    padding: '12px',
+                    width: '100%',
+                    background: isCurrent
+                      ? 'transparent'
+                      : key === 'STELLAR'
+                      ? 'linear-gradient(135deg, #fbbf24, #d97706)'
+                      : key === 'NOVA'
+                      ? 'linear-gradient(135deg, #c084fc, #9333ea)'
+                      : 'linear-gradient(135deg, #38bdf8, #0284c7)',
+                    border: isCurrent ? `1px solid ${theme.badgeBg}` : 'none',
+                    color: isCurrent ? 'var(--muted)' : key === 'STELLAR' ? '#000' : '#fff',
+                    fontWeight: 700,
+                    opacity: isLoading ? 0.7 : 1,
+                    cursor: isCurrent ? 'default' : 'pointer',
+                  }}
+                >
+                  {isCurrent
+                    ? 'Plan actual ✓'
+                    : isLoading
+                    ? 'Abriendo PayPal...'
+                    : `Suscribirme con PayPal — $${plan?.price ?? priceByKey(key)}/mes`}
+                </button>
+                {!isCurrent && (
+                  <a
+                    href={KOFI_MEMBERSHIPS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn"
+                    style={{
+                      padding: '10px',
+                      width: '100%',
+                      border: '1px solid rgba(255, 94, 91, 0.45)',
+                      background: 'rgba(255, 94, 91, 0.12)',
+                      color: '#fff',
+                      fontWeight: 700,
+                      fontSize: '0.88rem',
+                      textDecoration: 'none',
+                      textAlign: 'center',
+                      boxSizing: 'border-box',
+                    }}
+                  >
+                    ☕ Pagar con Ko-fi / Tarjeta
+                  </a>
+                )}
+              </div>
             </div>
           );
         })}
@@ -263,14 +287,32 @@ function SupportContent() {
               {isVerifiedActive ? (
                 <span style={{ color: '#00e676', fontWeight: 800 }}>✓ Verificado activo</span>
               ) : (
-                <button
-                  onClick={handleBuyVerified}
-                  className="btn"
-                  disabled={loadingVerified}
-                  style={{ background: 'linear-gradient(135deg, #1d9bf0, #0b6bc0)', color: '#fff', fontWeight: 800, padding: '12px 22px' }}
-                >
-                  {loadingVerified ? 'Abriendo PayPal...' : '🔵 Verificar mi cuenta — $1.50/mes'}
-                </button>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                  <button
+                    onClick={handleBuyVerified}
+                    className="btn"
+                    disabled={loadingVerified}
+                    style={{ background: 'linear-gradient(135deg, #1d9bf0, #0b6bc0)', color: '#fff', fontWeight: 800, padding: '12px 22px' }}
+                  >
+                    {loadingVerified ? 'Abriendo PayPal...' : '🔵 Verificar mi cuenta — $1.50/mes'}
+                  </button>
+                  <a
+                    href={KOFI_MEMBERSHIPS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn"
+                    style={{
+                      padding: '12px 18px',
+                      border: '1px solid rgba(255, 94, 91, 0.45)',
+                      background: 'rgba(255, 94, 91, 0.12)',
+                      color: '#fff',
+                      fontWeight: 800,
+                      textDecoration: 'none',
+                    }}
+                  >
+                    ☕ Pagar con Ko-fi / Tarjeta
+                  </a>
+                </div>
               )}
             </div>
           </div>

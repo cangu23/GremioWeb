@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import * as PaymentsService from './payments.service';
 import * as PayPalService from './paypal.service';
+import * as KofiService from './kofi.service';
 
 // Donations (read-only — los pagos se hacen por PayPal)
 export const getDonations = async (req: Request, res: Response, next: NextFunction) => {
@@ -74,6 +75,17 @@ export const paypalWebhook = async (req: Request, res: Response, next: NextFunct
       req.headers,
       rawBody.toString('utf8')
     );
+    res.json(result);
+  } catch (err) { next(err); }
+};
+
+/**
+ * Webhook público de Ko-fi (application/x-www-form-urlencoded con campo `data` JSON).
+ * La autenticidad se valida comparando `verification_token` con timingSafeEqual.
+ */
+export const kofiWebhook = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await KofiService.handleKofiWebhook(req.body);
     res.json(result);
   } catch (err) { next(err); }
 };

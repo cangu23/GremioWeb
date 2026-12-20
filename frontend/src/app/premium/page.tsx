@@ -9,6 +9,7 @@ import ClientOnly from '@/lib/ClientOnly';
 import GiftPlanModal from '@/components/ui/GiftPlanModal';
 import CreatorCodeInput from '@/components/ui/CreatorCodeInput';
 import { Gift } from '@/components/ui/Icons';
+import { KOFI_MEMBERSHIPS_URL } from '@/lib/kofi';
 
 interface PlanInfo {
   name: string;
@@ -278,6 +279,20 @@ export default function PremiumPage() {
                 >
                   {loadingVerified ? 'Abriendo PayPal...' : 'Obtener Verificación'}
                 </button>
+                <a
+                  href={KOFI_MEMBERSHIPS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    padding: '12px 18px', borderRadius: '12px',
+                    border: '1px solid rgba(255, 94, 91, 0.45)',
+                    background: 'rgba(255, 94, 91, 0.12)',
+                    color: '#fff', fontWeight: 800, fontSize: '0.9rem',
+                    textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px',
+                  }}
+                >
+                  ☕ Ko-fi
+                </a>
               </>
             )}
           </div>
@@ -298,6 +313,10 @@ export default function PremiumPage() {
             value={creatorCode}
             onChange={setCreatorCode}
           />
+          <p style={{ fontSize: '0.75rem', color: 'var(--text-muted, #a1a1aa)', margin: '10px 0 0', textAlign: 'center' }}>
+            ¿Pagas con Ko-fi? Usa tu mismo correo o escribe tu <strong>@usuario</strong>
+            {creatorCode?.trim() ? <> y <strong>codigo:{creatorCode.trim()}</strong></> : <> y <strong>codigo:TU_CODIGO</strong></>} en el mensaje.
+          </p>
         </div>
 
         {/* PLAN CARDS GRID */}
@@ -388,33 +407,57 @@ export default function PremiumPage() {
                   </div>
                 </div>
 
-                <button
-                  disabled={loadingPlan || isCurrent}
-                  onClick={() => handleActivate(key)}
-                  style={{
-                    width: '100%',
-                    padding: '14px',
-                    borderRadius: '12px',
-                    border: 'none',
-                    fontWeight: 700,
-                    fontSize: '0.95rem',
-                    cursor: isCurrent ? 'default' : 'pointer',
-                    background: isCurrent
-                      ? 'rgba(255,255,255,0.1)'
-                      : key === 'STELLAR'
-                      ? 'linear-gradient(135deg, #fbbf24, #d97706)'
-                      : key === 'NOVA'
-                      ? 'linear-gradient(135deg, #c084fc, #9333ea)'
-                      : key === 'ASTRO'
-                      ? 'linear-gradient(135deg, #38bdf8, #0284c7)'
-                      : 'rgba(255,255,255,0.15)',
-                    color: isCurrent ? '#a1a1aa' : key === 'STELLAR' ? '#000' : '#fff',
-                    boxShadow: isCurrent ? 'none' : '0 4px 14px rgba(0,0,0,0.3)',
-                    transition: 'all 0.2s ease',
-                  }}
-                >
-                  {isCurrent ? 'Plan Actual' : key === 'FREE' ? 'Elegir Gratuito' : `Activar Plan ${key}`}
-                </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <button
+                    disabled={loadingPlan || isCurrent}
+                    onClick={() => handleActivate(key)}
+                    style={{
+                      width: '100%',
+                      padding: '14px',
+                      borderRadius: '12px',
+                      border: 'none',
+                      fontWeight: 700,
+                      fontSize: '0.95rem',
+                      cursor: isCurrent ? 'default' : 'pointer',
+                      background: isCurrent
+                        ? 'rgba(255,255,255,0.1)'
+                        : key === 'STELLAR'
+                        ? 'linear-gradient(135deg, #fbbf24, #d97706)'
+                        : key === 'NOVA'
+                        ? 'linear-gradient(135deg, #c084fc, #9333ea)'
+                        : key === 'ASTRO'
+                        ? 'linear-gradient(135deg, #38bdf8, #0284c7)'
+                        : 'rgba(255,255,255,0.15)',
+                      color: isCurrent ? '#a1a1aa' : key === 'STELLAR' ? '#000' : '#fff',
+                      boxShadow: isCurrent ? 'none' : '0 4px 14px rgba(0,0,0,0.3)',
+                      transition: 'all 0.2s ease',
+                    }}
+                  >
+                    {isCurrent ? 'Plan Actual' : key === 'FREE' ? 'Elegir Gratuito' : `Activar Plan ${key}`}
+                  </button>
+                  {key !== 'FREE' && !isCurrent && (
+                    <a
+                      href={KOFI_MEMBERSHIPS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        width: '100%',
+                        padding: '10px',
+                        borderRadius: '12px',
+                        border: '1px solid rgba(255, 94, 91, 0.45)',
+                        background: 'rgba(255, 94, 91, 0.12)',
+                        color: '#fff',
+                        fontWeight: 700,
+                        fontSize: '0.85rem',
+                        textDecoration: 'none',
+                        textAlign: 'center',
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      ☕ Pagar con Ko-fi / Tarjeta
+                    </a>
+                  )}
+                </div>
               </div>
             );
           })}
