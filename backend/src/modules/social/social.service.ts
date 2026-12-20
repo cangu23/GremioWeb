@@ -16,6 +16,7 @@ import {
 import * as SocialRepository from './social.repository';
 import * as UserRepository from '../users/user.repository';
 import * as NotificationsService from '../notifications/notifications.service';
+import * as ProfileStatsService from '../users/profile-stats.service';
 
 export const follow = async (followerId: string, followingId: string) => {
   if (followerId === followingId) {
@@ -117,6 +118,7 @@ export const getSocialProfile = async (userIdOrUsername: string, currentUserId?:
   const activeStreamer = sanitizeCreatorProfile((userProfile as any).streamerProfile, plan, role, verified);
 
   if (currentUserId && currentUserId !== userId) {
+    ProfileStatsService.recordProfileView(userId, currentUserId).catch(() => {});
     if (hasExactRole(role, ['VTUBER', 'STREAMER']) || !!activeVtuber || !!activeStreamer) {
       trackMissionProgress(currentUserId, 'VTUBER_VISIT').catch(() => {});
     }
@@ -134,7 +136,19 @@ export const getSocialProfile = async (userIdOrUsername: string, currentUserId?:
     isFollowedByMe = !!follow;
   }
 
-  const { password, ...safeProfile } = userProfile;
+  const {
+    password,
+    email,
+    resetPasswordToken,
+    resetPasswordExpires,
+    provider,
+    stardust,
+    status,
+    ...safeProfile
+  } = userProfile as typeof userProfile & {
+    resetPasswordToken?: unknown;
+    resetPasswordExpires?: unknown;
+  };
 
   // Sanitiza cosméticos dependientes de plan/rol al exponer el perfil público
   // (no borra nada en DB; si el usuario recupera el plan, vuelven a mostrarse).

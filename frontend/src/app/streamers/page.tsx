@@ -131,9 +131,10 @@ function StreamersContent() {
     setPage(1);
   }, [search, contentType]);
 
-  // Auto-poll live streamers every 60s
+  // Auto-poll live streamers every 60s (only while tab is visible)
   useEffect(() => {
     const interval = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       try {
         const liveData = await apiFetch('/streamers/live', {});
         if (Array.isArray(liveData)) {

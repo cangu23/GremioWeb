@@ -33,6 +33,19 @@ export const getAllSettings = async (_req: Request, res: Response, next: NextFun
   } catch (err) { next(err); }
 };
 
+export const getPublicCafeSettings = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const stored = await prisma.appSetting.findMany({
+      where: { key: { startsWith: 'cafe_' } },
+    });
+    const settings: Record<string, string> = { ...DEFAULT_SETTINGS };
+    for (const s of stored) {
+      settings[s.key] = s.value;
+    }
+    res.json({ settings });
+  } catch (err) { next(err); }
+};
+
 /**
  * Upsert one or multiple settings.
  * Body: { settings: { "cafe_schedule": "...", "cafe_description": "..." } }

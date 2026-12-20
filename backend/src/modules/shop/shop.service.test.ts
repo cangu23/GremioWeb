@@ -14,10 +14,12 @@ const mockStardustService = vi.hoisted(() => ({
 // de prisma.$transaction (atómico), así que el mock de prisma debe exponer
 // $transaction con un cliente tx simulado.
 const mockTx = vi.hoisted(() => ({
-  userPurchase: { delete: vi.fn() },
-  user: { update: vi.fn() },
+  userPurchase: { delete: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+  user: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   stardustTransaction: { create: vi.fn() },
 }));
+
+const mockPrismaStardustFindFirst = vi.hoisted(() => vi.fn());
 
 vi.mock('./shop.repository', () => mockShopRepository);
 vi.mock('../ecosystem/stardust.service', () => mockStardustService);
@@ -25,6 +27,7 @@ vi.mock('../../database/prisma', () => ({
   default: {
     $transaction: vi.fn(async (fn: (tx: any) => any) => fn(mockTx)),
     user: { findUnique: vi.fn() },
+    stardustTransaction: { findFirst: mockPrismaStardustFindFirst },
     shopItem: { updateMany: vi.fn(), update: vi.fn() },
   },
 }));
@@ -32,7 +35,7 @@ vi.mock('../ecosystem/missions.service', () => ({
   trackMissionProgress: vi.fn(),
 }));
 
-import { refundItem } from './shop.service';
+import { refundItem, buyItem } from './shop.service';
 
 const makePurchase = (type: string, remaining: number | null, price = 100) => ({
   id: 'purchase-1',
@@ -40,12 +43,13 @@ const makePurchase = (type: string, remaining: number | null, price = 100) => ({
   itemId: 'item-1',
   equipped: false,
   remaining,
-  item: { id: 'item-1', type, price, data: null },
+  item: { id: 'item-1', name: 'Test Item', type, price, data: null },
 });
 
 describe('ShopService.refundItem', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPrismaStardustFindFirst.mockResolvedValue({ amount: -100, reason: 'Compra en tienda: Test Item' });
   });
 
   it('throws 404 if the user does not own the item', async () => {
@@ -117,6 +121,42 @@ describe('ShopService.refundItem', () => {
     expect(mockTx.userPurchase.delete).toHaveBeenCalledWith({ where: { id: 'purchase-1' } });
   });
 
+  it('rejects refund of free/chest-rewarded items without a matching negative stardustTransaction', async () => {
+    mockShopRepository.findUserPurchase.mockResolvedValue(makePurchase('FRAME', null, 12000));
+    mockPrismaStardustFindFirst.mockResolvedValue(null);
+
+    await expect(refundItem('user-1', 'item-1')).rejects.toThrow('no es reembolsable');
+    expect(mockTx.userPurchase.delete).not.toHaveBeenCalled();
+  });
+
+  it('caps refund amount at the actual discounted price paid', async () => {
+    mockShopRepository.findUserPurchase.mockResolvedValue(makePurchase('BADGE', null, 1000));
+    mockPrismaStardustFindFirst.mockResolvedValue({ amount: -600, reason: 'Compra en tienda: Test Item' });
+    mockTx.userPurchase.delete.mockResolvedValue({});
+    mockTx.user.update.mockResolvedValue({ stardust: 700 });
+
+    const result = await refundItem('user-1', 'item-1');
+    expect(result.refundedStardust).toBe(600);
+  });
+
+  it('allows ADMIN to buy item even when raw DB stardust is below item price', async () => {
+    mockShopRepository.findItemById = vi.fn().mockResolvedValue({
+      id: 'item-expensive',
+      name: 'Marco Galaxia',
+      type: 'FRAME',
+      price: 12000,
+      active: true,
+      data: null,
+    });
+    mockTx.user.findUnique.mockResolvedValue({ stardust: 0, role: 'ADMIN' });
+    mockTx.userPurchase.findFirst.mockResolvedValue(null);
+    mockTx.userPurchase.create.mockResolvedValue({ id: 'p-admin', itemId: 'item-expensive' });
+
+    const result = await buyItem('admin-1', 'item-expensive');
+    expect(result.balance).toBe(999999999);
+    expect(mockTx.user.updateMany).not.toHaveBeenCalled();
+  });
+
   it('documents the stacked multi-use case: remaining >= initial uses passes the guard (refund only returns a single item price, so no net farm)', async () => {
     // User bought 2 stacks of PIN_POST (2×3 = 6 uses) and consumed 3: remaining 3.
     // The guard cannot detect usage from `remaining` alone (3 is not < 3), so the
@@ -130,5 +170,41 @@ describe('ShopService.refundItem', () => {
 
     expect(result.refundedStardust).toBe(100);
     expect(mockTx.userPurchase.delete).toHaveBeenCalledWith({ where: { id: 'purchase-1' } });
+  });
+
+  it('rejects refund of free/chest-rewarded items without a matching negative stardustTransaction', async () => {
+    mockShopRepository.findUserPurchase.mockResolvedValue(makePurchase('FRAME', null, 12000));
+    mockPrismaStardustFindFirst.mockResolvedValue(null);
+
+    await expect(refundItem('user-1', 'item-1')).rejects.toThrow('no es reembolsable');
+    expect(mockTx.userPurchase.delete).not.toHaveBeenCalled();
+  });
+
+  it('caps refund amount at the actual discounted price paid', async () => {
+    mockShopRepository.findUserPurchase.mockResolvedValue(makePurchase('BADGE', null, 1000));
+    mockPrismaStardustFindFirst.mockResolvedValue({ amount: -600, reason: 'Compra en tienda: Test Item' });
+    mockTx.userPurchase.delete.mockResolvedValue({});
+    mockTx.user.update.mockResolvedValue({ stardust: 700 });
+
+    const result = await refundItem('user-1', 'item-1');
+    expect(result.refundedStardust).toBe(600);
+  });
+
+  it('allows ADMIN to buy item even when raw DB stardust is below item price', async () => {
+    mockShopRepository.findItemById = vi.fn().mockResolvedValue({
+      id: 'item-expensive',
+      name: 'Marco Galaxia',
+      type: 'FRAME',
+      price: 12000,
+      active: true,
+      data: null,
+    });
+    mockTx.user.findUnique.mockResolvedValue({ stardust: 0, role: 'ADMIN' });
+    mockTx.userPurchase.findFirst.mockResolvedValue(null);
+    mockTx.userPurchase.create.mockResolvedValue({ id: 'p-admin', itemId: 'item-expensive' });
+
+    const result = await buyItem('admin-1', 'item-expensive');
+    expect(result.balance).toBe(999999999);
+    expect(mockTx.user.updateMany).not.toHaveBeenCalled();
   });
 });

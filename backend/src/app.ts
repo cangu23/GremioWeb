@@ -150,7 +150,7 @@ console.log(`${BOOT} Configuring body parsers...`);
 app.use(express.json({
   limit: '2mb',
   verify: (req: Request, _res, buf: Buffer) => {
-    if (req.path === '/api/payments/paypal/webhook') {
+    if (/^\/api\/payments\/paypal\/webhook\/?$/.test(req.path)) {
       (req as any).rawBody = buf;
     }
   },

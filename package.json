@@ -29,8 +29,7 @@
     "check:local": "npm run check:types && npm run check:frontend && npm run check:backend",
     "check:types": "npm run build:shared && cd backend && npx tsc --noEmit && cd ../frontend && npx tsc --noEmit",
     "check:frontend": "cd frontend && npm run lint -- --max-warnings 0 && npm run build -- --no-lint",
-    "check:backend": "cd backend && npm run build && npm run test -- --run",
-    "restore:backup": "node scripts/restore-backup.mjs"
+    "check:backend": "cd backend && npm run build && npm run test -- --run"
   },
   "dependencies": {
     "prisma": "^5.22.0"

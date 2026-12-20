@@ -1,6 +1,7 @@
 import prisma from '../../database/prisma';
 import AppError from '../../errors/AppError';
 import { isStaffRole } from '@gremio-estelar/shared';
+import { invalidateUserAuthCache } from '../auth/authenticate';
 
 export interface PlanBenefitInfo {
   name: string;
@@ -62,7 +63,6 @@ export const PLATFORM_PLANS: Record<string, PlanBenefitInfo> = {
       'Insignia de plan Nova Pro morada neón',
       'Borde de avatar morado pulsante',
       'Banner animado (GIF)',
-      'Reproductor de música personalizada en tu perfil',
       'Reacciones animadas en chat y publicaciones',
       'Grupos de mensajes privados (DMs grupales)',
       'Multiplicador +50% Stardust y ×2 XP',
@@ -170,12 +170,16 @@ export const getMyPlatformPlan = async (userId: string) => {
 
     if (!isStaff && !hasStellarVip) {
       // Si el verificado venía incluido con STELLAR (caduca con el plan),
-      // se revoca junto con el plan. El comprado aparte se conserva.
-      const verifiedIncluded = expiredPlan === 'STELLAR' && !!user.verifiedUntil;
+      // se revoca junto con el plan. El comprado aparte se conserva si vence después.
+      const isStandaloneVerified =
+        Boolean(user.verifiedUntil) &&
+        user.verifiedUntil!.getTime() > activeSub.currentPeriodEnd.getTime();
+      const verifiedIncluded = expiredPlan === 'STELLAR' && !!user.verifiedUntil && !isStandaloneVerified;
       await prisma.user.update({
         where: { id: userId },
         data: { plan: 'FREE', ...(verifiedIncluded ? { verifiedUntil: null } : {}) },
       });
+      invalidateUserAuthCache(userId);
       user.plan = 'FREE';
       if (verifiedIncluded) user.verifiedUntil = null;
     }
@@ -189,7 +193,10 @@ export const getMyPlatformPlan = async (userId: string) => {
     role: user.role,
     subscription: activeSub,
     planInfo: PLATFORM_PLANS[effectivePlan] || PLATFORM_PLANS.FREE,
-    verifiedUntil: activeSub?.plan === 'STELLAR' ? activeSub.currentPeriodEnd : user.verifiedUntil,
+    verifiedUntil:
+      activeSub?.status === 'ACTIVE' && activeSub.plan === 'STELLAR' && activeSub.currentPeriodEnd > new Date()
+        ? activeSub.currentPeriodEnd
+        : user.verifiedUntil,
   };
 };
 
@@ -243,6 +250,8 @@ export const activatePlatformPlan = async (
     }),
   ]);
 
+  invalidateUserAuthCache(userId);
+
   return {
     message: `¡Bienvenido al plan ${plan}! Tus beneficios y multiplicadores ya están activos por ${durationDays} días.`,
     subscription: sub,
@@ -261,11 +270,20 @@ export const cancelPlatformPlan = async (userId: string) => {
   });
 
   // Al cancelar, el verificado incluido por STELLAR expira con el plan (el
-  // comprado por separado se conserva, se distingue porque no caducó aún).
+  // comprado por separado se conserva si vence después del periodo del plan).
+  const currentUser = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { verifiedUntil: true },
+  });
+  const isStandaloneVerified =
+    Boolean(currentUser?.verifiedUntil) &&
+    Boolean(sub.currentPeriodEnd) &&
+    currentUser!.verifiedUntil!.getTime() > sub.currentPeriodEnd.getTime();
   const isStellarIncluded =
     subPlan === 'STELLAR' &&
     sub.currentPeriodEnd &&
-    sub.currentPeriodEnd > new Date();
+    sub.currentPeriodEnd > new Date() &&
+    !isStandaloneVerified;
   await prisma.user.update({
     where: { id: userId },
     data: {
@@ -275,6 +293,7 @@ export const cancelPlatformPlan = async (userId: string) => {
         : {}),
     },
   });
+  invalidateUserAuthCache(userId);
 
   return {
     message: 'Tu suscripción ha sido cancelada. Has vuelto al plan Explorer gratuito.',
@@ -309,7 +328,10 @@ export const expireOutdatedSubscriptions = async () => {
       const isStaff = isStaffRole(sub.user.role);
       const hasStellarVip = userHasRole(sub.user.role, 'VIP_STELLAR');
       if (!isStaff && !hasStellarVip) {
-        const verifiedIncluded = sub.plan === 'STELLAR' && !!sub.user.verifiedUntil;
+        const isStandaloneVerified =
+          Boolean(sub.user.verifiedUntil) &&
+          sub.user.verifiedUntil!.getTime() > sub.currentPeriodEnd.getTime();
+        const verifiedIncluded = sub.plan === 'STELLAR' && !!sub.user.verifiedUntil && !isStandaloneVerified;
         await prisma.user.update({
           where: { id: sub.userId },
           data: {
@@ -317,6 +339,7 @@ export const expireOutdatedSubscriptions = async () => {
             ...(verifiedIncluded ? { verifiedUntil: null } : {}),
           },
         });
+        invalidateUserAuthCache(sub.userId);
       }
     }
 

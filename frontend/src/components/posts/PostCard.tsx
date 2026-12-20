@@ -118,23 +118,40 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const { showToast } = useToast();
 
-  // Like & Dislike states + animation triggers
-  const [isDislikedByMe, setIsDislikedByMe] = useState(false);
-  const [dislikeCount, setDislikeCount] = useState(0);
+  // Like state + animation triggers
   const [likeAnimating, setLikeAnimating] = useState(false);
-  const [dislikeAnimating, setDislikeAnimating] = useState(false);
   const [animatingCommentId, setAnimatingCommentId] = useState<string | null>(null);
   const pendingCommentLikesRef = useRef<Set<string>>(new Set());
 
   // Animated reactions (NOVA+)
-  const [reactions, setReactions] = useState<Record<string, number>>({});
-  const [myReactions, setMyReactions] = useState<string[]>([]);
+  const embeddedReactions = (post as any).reactionsSummary as
+    | { reactions?: Array<{ emoji: string; count: number }>; myReactions?: string[] }
+    | undefined;
+  const [reactions, setReactions] = useState<Record<string, number>>(() => {
+    const map: Record<string, number> = {};
+    if (Array.isArray(embeddedReactions?.reactions)) {
+      embeddedReactions.reactions.forEach((r) => { map[r.emoji] = r.count; });
+    }
+    return map;
+  });
+  const [myReactions, setMyReactions] = useState<string[]>(() =>
+    Array.isArray(embeddedReactions?.myReactions) ? embeddedReactions.myReactions : []
+  );
   const [showReactionPicker, setShowReactionPicker] = useState(false);
   const [animatingReaction, setAnimatingReaction] = useState<string | null>(null);
   const canReact = planMeetsOrExceeds(currentUserPlan, currentUserRole, 'NOVA');
 
-  // Cargar reacciones al montar (read-only para usuarios sin plan)
+  // Sync embedded reactions when feed refreshes; fallback to per-post fetch only when not embedded
   useEffect(() => {
+    if (embeddedReactions !== undefined) {
+      const map: Record<string, number> = {};
+      if (Array.isArray(embeddedReactions.reactions)) {
+        embeddedReactions.reactions.forEach((r) => { map[r.emoji] = r.count; });
+      }
+      setReactions(map);
+      setMyReactions(Array.isArray(embeddedReactions.myReactions) ? embeddedReactions.myReactions : []);
+      return;
+    }
     apiFetch(`/posts/${post.id}/reactions`, {}).then((data: any) => {
       if (data?.reactions) {
         const map: Record<string, number> = {};
@@ -143,7 +160,7 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
       }
       if (Array.isArray(data?.myReactions)) setMyReactions(data.myReactions);
     }).catch(() => {});
-  }, [post.id]);
+  }, [post.id, embeddedReactions]);
 
   const handleReaction = async (emoji: string) => {
     if (!currentUserId) return;
@@ -201,26 +218,7 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
   const handleLikeClick = () => {
     setLikeAnimating(true);
     setTimeout(() => setLikeAnimating(false), 500);
-
-    if (isDislikedByMe) {
-      setIsDislikedByMe(false);
-      setDislikeCount(prev => Math.max(0, prev - 1));
-    }
-
     onLike(post.id, post.isLikedByMe);
-  };
-
-  const handleDislikeClick = () => {
-    setDislikeAnimating(true);
-    setTimeout(() => setDislikeAnimating(false), 500);
-
-    const newDisliked = !isDislikedByMe;
-    setIsDislikedByMe(newDisliked);
-    setDislikeCount(prev => Math.max(0, prev + (newDisliked ? 1 : -1)));
-
-    if (newDisliked && post.isLikedByMe) {
-      onLike(post.id, true);
-    }
   };
 
   // Quick moderation open helper
@@ -818,12 +816,9 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
           </div>
         )}
 
-        {/* ===== LIKE / DISLIKE / COMMENT COUNTS ===== */}
+        {/* ===== LIKE / REACTION / COMMENT COUNTS ===== */}
         <div style={{ display: 'flex', gap: '16px', padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,0.04)', marginBottom: '4px' }}>
           <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{post._count.likes} {post._count.likes === 1 ? 'me gusta' : 'me gusta'}</span>
-          {dislikeCount > 0 && (
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{dislikeCount} {dislikeCount === 1 ? 'no me gusta' : 'no me gusta'}</span>
-          )}
           {Object.keys(reactions).length > 0 && (
             <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
               {Object.entries(reactions).map(([emoji, count]) => (
@@ -871,37 +866,6 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
               <path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/>
             </svg>
             <span className="post-action-btn-label">Me gusta</span>
-          </button>
-
-          {/* DISLIKE BUTTON */}
-          <button
-            type="button"
-            onClick={handleDislikeClick}
-            style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', flex: 1,
-              background: isDislikedByMe ? 'rgba(255,77,106,0.12)' : 'transparent',
-              border: isDislikedByMe ? '1px solid rgba(255,77,106,0.3)' : '1px solid transparent',
-              cursor: 'pointer', color: isDislikedByMe ? '#ff4d6a' : 'var(--text-muted)',
-              fontSize: '0.84rem', padding: '7px 10px', borderRadius: '10px',
-              transition: 'all 0.2s ease', fontWeight: isDislikedByMe ? 600 : 500,
-            }}
-            onMouseOver={e => { if (!isDislikedByMe) e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; }}
-            onMouseOut={e => { if (!isDislikedByMe) e.currentTarget.style.background = 'transparent'; }}
-            title="No me gusta"
-          >
-            <svg
-              width="17" height="17" viewBox="0 0 24 24"
-              fill={isDislikedByMe ? '#ff4d6a' : 'none'}
-              stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-              style={{
-                animation: dislikeAnimating ? 'postHeartPop 0.45s cubic-bezier(0.17, 0.89, 0.32, 1.49)' : 'none',
-                filter: isDislikedByMe ? 'drop-shadow(0 0 6px rgba(255,77,106,0.5))' : 'none',
-                flexShrink: 0,
-              }}
-            >
-              <path d="M10 15v4a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3H10zM17 2h3a2 2 0 012 2v7a2 2 0 01-2 2h-3"/>
-            </svg>
-            <span className="post-action-btn-label">No me gusta</span>
           </button>
 
           {/* COMMENT BUTTON */}

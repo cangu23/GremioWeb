@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate } from '../auth/authenticate';
+import { authenticate, authenticateOptional } from '../auth/authenticate';
 import { authorize } from '../auth/authorize';
 import { Role } from '@gremio-estelar/shared';
 import * as Controller from './creator-codes.controller';
@@ -7,7 +7,7 @@ import * as Controller from './creator-codes.controller';
 const router = Router();
 
 // 1. Validar código en checkout (Público / Autenticado opcional)
-router.get('/validate', Controller.validateCode);
+router.get('/validate', authenticateOptional, Controller.validateCode);
 
 // 2. Rutas para Creadoras (VTuber, Streamer, Maid, Staff, Admin)
 const creatorRoles = [Role.VTUBER, Role.STREAMER, Role.MAID, Role.ARTIST, Role.CLIPPER, Role.PARTNER, Role.STAFF, Role.MODERATOR, Role.MOD, Role.ADMIN, Role.OWNER];

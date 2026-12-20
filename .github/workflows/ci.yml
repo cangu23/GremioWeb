@@ -49,3 +49,31 @@ jobs:
         env:
           NODE_ENV: test
           DATABASE_URL: "postgresql://ci_user:ci_pass@localhost:5432/ci_db"
+
+      - name: Build frontend
+        run: npm run build --workspace=frontend
+        env:
+          NEXT_PUBLIC_API_BASE_URL: ""
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  media-engine-tests:
+    name: Media Engine (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: media-engine
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r requirements.txt pytest
+
+      - name: Run pytest
+        run: pytest -q

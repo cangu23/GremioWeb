@@ -4,6 +4,9 @@ from PIL import Image
 from app.config import settings
 from app.services.detector import is_animated, get_frame_count, get_image_info
 
+Image.MAX_IMAGE_PIXELS = 25_000_000
+MAX_ANIMATED_FRAMES = 120
+
 
 def _apply_crop_and_transforms(
     frame: Image.Image,
@@ -125,7 +128,7 @@ def compress_animated(
     frames = []
     durations = []
     try:
-        while True:
+        while len(frames) < MAX_ANIMATED_FRAMES:
             # Convert to RGBA for consistency
             frame = img.convert("RGBA")
             if crop:
@@ -133,12 +136,9 @@ def compress_animated(
             elif new_w != original_w or new_h != original_h:
                 frame = frame.resize((new_w, new_h), Image.LANCZOS)
             frames.append(frame)
-            # Get frame duration in ms (Pillow stores in centiseconds for GIF)
+            # Pillow already returns GIF/WebP durations in milliseconds
             try:
-                duration = img.info.get("duration", 50)
-                # GIF stores duration in centiseconds (cs) → convert to ms
-                if img.format == "GIF" and duration < 100:
-                    duration = duration * 10
+                duration = int(img.info.get("duration") or 50)
                 durations.append(max(duration, 20))  # minimum 20ms
             except Exception:
                 durations.append(50)

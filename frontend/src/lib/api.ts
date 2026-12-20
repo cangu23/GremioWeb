@@ -238,20 +238,21 @@ export const notifyMissionsChanged = () => {
   }
 };
 
+const inflightGets = new Map<string, Promise<any>>();
+
 export async function apiFetch<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const method = (options.method || 'GET').toUpperCase();
   const url = `${API_BASE_URL}${endpoint}`;
   const isAuthRoute = AUTH_ENDPOINTS.some(e => endpoint.startsWith(e));
+  const hadSessionHint = Boolean(currentAccessToken || getStoredRefreshToken());
 
   // Sesión expirada recientemente: cortar antes de hacer red (los endpoints
   // de auth quedan exentos para permitir volver a iniciar sesión).
-  if (Date.now() < authCooldownUntil && !isAuthRoute) {
+  if (hadSessionHint && Date.now() < authCooldownUntil && !isAuthRoute) {
     throw new Error('Session expired');
   }
 
   // Asegurar que el access token esté fresco ANTES de leer caché o enviar la petición.
-  // Evita que rutas con `optionalAuth` (/posts, /comments, /reactions) respondan
-  // como anónimo (isLikedByMe: false) cuando el token expiró o aún se hidrata.
   if (!isAuthRoute) {
     if (refreshPromise) {
       await refreshPromise;
@@ -272,8 +273,14 @@ export async function apiFetch<T = any>(endpoint: string, options: RequestInit =
     apiCache.delete(endpoint);
   }
 
+  // Deduplicate identical concurrent GET requests
+  if (method === 'GET' && inflightGets.has(endpoint)) {
+    return inflightGets.get(endpoint) as Promise<T>;
+  }
+
+  const runRequest = async (): Promise<T> => {
   const headers = new Headers(options.headers || {});
-  if (!headers.has('Content-Type')) {
+  if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -319,10 +326,10 @@ export async function apiFetch<T = any>(endpoint: string, options: RequestInit =
         throw new Error('Session expired');
       }
     } else {
-      // Si el refresh fue rechazado explícitamente, performRefresh ya emitió
-      // 'auth:unauthorized' (la sesión se limpia). Si fue un fallo transitorio
-      // (red/cold start) la sesión se conserva y usamos cooldown corto (15s).
-      authCooldownUntil = Date.now() + (refreshResult.rejected ? 60_000 : 15_000);
+      // Solo activar cooldown global si el usuario realmente tenía sesión
+      if (hadSessionHint) {
+        authCooldownUntil = Date.now() + (refreshResult.rejected ? 60_000 : 15_000);
+      }
       throw new Error('Session expired');
     }
   }
@@ -356,5 +363,16 @@ export async function apiFetch<T = any>(endpoint: string, options: RequestInit =
   }
 
   return data;
+  };
+
+  if (method === 'GET') {
+    const promise = runRequest().finally(() => {
+      inflightGets.delete(endpoint);
+    });
+    inflightGets.set(endpoint, promise);
+    return promise;
+  }
+
+  return runRequest();
 }
 

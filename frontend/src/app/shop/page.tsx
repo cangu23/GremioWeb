@@ -612,18 +612,36 @@ export default function ShopPage() {
                             {equipping === item.id ? '...' : equipped ? '✓ Equipado' : 'Equipar'}
                           </button>
                         ) : (
-                          <Link
-                            href="/inventory"
-                            style={{
-                              padding: '8px 12px', borderRadius: '10px',
-                              border: '1px solid rgba(255,255,255,0.15)',
-                              background: 'rgba(255,255,255,0.06)',
-                              color: '#fff', textDecoration: 'none',
-                              fontWeight: 700, fontSize: '0.8rem',
-                            }}
-                          >
-                            Usar
-                          </Link>
+                          <>
+                            <button
+                              onClick={() => buyItem(item.id, effectivePrice, item.name)}
+                              disabled={isBusy || !canAfford}
+                              style={{
+                                padding: '8px 10px', borderRadius: '10px', border: 'none',
+                                background: canAfford
+                                  ? 'linear-gradient(135deg, var(--primary), #6366f1)'
+                                  : 'rgba(255,255,255,0.06)',
+                                color: canAfford ? '#fff' : 'var(--text-muted)',
+                                cursor: canAfford ? 'pointer' : 'not-allowed',
+                                fontWeight: 700, fontSize: '0.78rem',
+                                opacity: isBusy ? 0.6 : 1,
+                              }}
+                            >
+                              {purchasing === item.id ? '...' : 'Comprar +1'}
+                            </button>
+                            <Link
+                              href="/inventory"
+                              style={{
+                                padding: '8px 12px', borderRadius: '10px',
+                                border: '1px solid rgba(255,255,255,0.15)',
+                                background: 'rgba(255,255,255,0.06)',
+                                color: '#fff', textDecoration: 'none',
+                                fontWeight: 700, fontSize: '0.8rem',
+                              }}
+                            >
+                              Usar
+                            </Link>
+                          </>
                         )}
                         <button
                           onClick={() => refundItem(item.id, item.name)}

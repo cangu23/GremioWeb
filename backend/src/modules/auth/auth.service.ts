@@ -18,7 +18,8 @@ import { sendPasswordResetEmail } from '../../services/email.service';
  * Registers a new user and returns the user object without tokens.
  */
 export const register = async (input: RegisterInput, clientIp?: string) => {
-  const existingUser = await UserRepository.findByEmail(input.email);
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const existingUser = await UserRepository.findByEmail(normalizedEmail);
   if (existingUser) {
     throw new AppError('Ya existe una cuenta con este correo electrónico.', 409);
   }
@@ -31,7 +32,7 @@ export const register = async (input: RegisterInput, clientIp?: string) => {
   const hashedPassword = await bcrypt.hash(input.password, 10);
 
   const user = await UserRepository.createUser({
-    email: input.email,
+    email: normalizedEmail,
     username: input.username,
     password: hashedPassword,
     provider: AuthProvider.EMAIL,
@@ -56,7 +57,8 @@ export const register = async (input: RegisterInput, clientIp?: string) => {
  * Logs in a user, generates access and refresh tokens, and persists the refresh token.
  */
 export const login = async (input: LoginInput) => {
-  const user = await UserRepository.findByEmail(input.email);
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const user = await UserRepository.findByEmail(normalizedEmail);
   if (!user || !user.password) {
     throw new AppError('Correo electrónico o contraseña incorrectos.', 401);
   }
@@ -320,7 +322,7 @@ export const generateDesktopToken = async (userId: string, username?: string, ro
     isCreator: true,
     issuedAt: Date.now(),
   };
-  const desktopToken = jwt.sign(payload, env.JWT_ACCESS_SECRET, {
+  const desktopToken = jwt.sign(payload, `${env.JWT_ACCESS_SECRET}:desktop`, {
     expiresIn: '90d',
   });
   return desktopToken;
@@ -331,7 +333,7 @@ export const generateDesktopToken = async (userId: string, username?: string, ro
  */
 export const verifyDesktopLicense = async (token: string) => {
   try {
-    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as any;
+    const decoded = jwt.verify(token, `${env.JWT_ACCESS_SECRET}:desktop`) as any;
     if (decoded.client !== 'estelar-forge') {
       throw new AppError('Licencia no válida para Estelar Forge.', 403);
     }

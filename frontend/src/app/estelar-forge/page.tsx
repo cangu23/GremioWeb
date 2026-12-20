@@ -26,8 +26,6 @@ export default function EstelarForgePage() {
       Boolean((user as any).vtuberProfile) ||
       Boolean((user as any).streamerProfile));
 
-  const downloadUrl = '/downloads/Estelar-Forge-Setup.exe';
-
   return (
     <div className={styles.page}>
       {/* Luces y nebulosa de fondo */}
@@ -106,12 +104,14 @@ export default function EstelarForgePage() {
                 <p className={styles.licenseText}>
                   Tu acreditación de creador ha sido verificada. Tienes acceso completo a la Forja Estelar.
                 </p>
-                <a
-                  href={downloadUrl}
+                <button
+                  type="button"
+                  disabled
                   className={`${styles.btnPrimary} ${styles.btnPrimaryLg}`}
+                  style={{ opacity: 0.65, cursor: 'not-allowed' }}
                 >
-                  <span>✦</span> Descargar Estelar Forge para Windows (64-bit)
-                </a>
+                  <span>✦</span> Próximamente — Instalador Windows en preparación
+                </button>
               </div>
             )}
           </div>
@@ -261,12 +261,14 @@ export default function EstelarForgePage() {
                 <span>✦</span> Postularme como Creador Acreditado
               </Link>
             ) : (
-              <a
-                href={downloadUrl}
+              <button
+                type="button"
+                disabled
                 className={`${styles.btnPrimary} ${styles.btnPrimaryLg}`}
+                style={{ opacity: 0.65, cursor: 'not-allowed' }}
               >
-                <span>✦</span> Descargar Ahora (Estelar Forge Windows)
-              </a>
+                <span>✦</span> Próximamente — Instalador Windows en preparación
+              </button>
             )}
           </div>
           <div className={styles.ctaFooter}>

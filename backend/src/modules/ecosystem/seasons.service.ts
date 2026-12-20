@@ -989,13 +989,6 @@ export const buyPremiumWithStardust = async (userId: string) => {
     throw new AppError('Ya tienes el Pase Premium activo en esta temporada', 400);
   }
 
-  // Débito atómico con validación de saldo y registro de StardustTransaction
-  await spendStardust(
-    userId,
-    PREMIUM_PASS_STARDUST_COST,
-    'Activación de Pase Estelar Premium VIP'
-  );
-
   // Si el registro era legacy array como Free, migrarlo a dual-track conservando
   // `premium: []` para que pueda reclamar retroactivamente la fila VIP.
   const shouldMigrateLegacy = isLegacyClaimedArray(userPass.claimedLevelsRaw);
@@ -1007,12 +1000,43 @@ export const buyPremiumWithStardust = async (userId: string) => {
       })
     : undefined;
 
-  await prisma.userSeasonPass.update({
-    where: { id: userPass.id },
-    data: {
-      isPremium: true,
-      ...(migratedRaw !== undefined ? { claimedLevels: migratedRaw } : {}),
-    },
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.userSeasonPass.updateMany({
+      where: { id: userPass.id, isPremium: false },
+      data: {
+        isPremium: true,
+        ...(migratedRaw !== undefined ? { claimedLevels: migratedRaw } : {}),
+      },
+    });
+    if (claimed.count === 0) {
+      throw new AppError('Ya tienes el Pase Premium activo en esta temporada', 400);
+    }
+
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { role: true, stardust: true },
+    });
+    if (!user) throw new AppError('Usuario no encontrado', 404);
+    const isAdmin = hasAnyRole(user.role, ['ADMIN']);
+    if (!isAdmin) {
+      const debited = await tx.user.updateMany({
+        where: { id: userId, stardust: { gte: PREMIUM_PASS_STARDUST_COST } },
+        data: { stardust: { decrement: PREMIUM_PASS_STARDUST_COST } },
+      });
+      if (debited.count === 0) {
+        throw new AppError(
+          `No tienes suficiente Stardust. Necesitas ⭐ ${PREMIUM_PASS_STARDUST_COST.toLocaleString()}.`,
+          400
+        );
+      }
+      await tx.stardustTransaction.create({
+        data: {
+          userId,
+          amount: -PREMIUM_PASS_STARDUST_COST,
+          reason: 'Activación de Pase Estelar Premium VIP',
+        },
+      });
+    }
   });
 
   return {
@@ -1029,16 +1053,41 @@ export const skipPassLevelWithStardust = async (userId: string) => {
 
   const nextLevel = Math.min(MAX_PASS_LEVEL, userPass.level + 1);
 
-  // Débito atómico — y NUNCA incrementa `user.level` global del perfil.
-  await spendStardust(
-    userId,
-    SKIP_LEVEL_STARDUST_COST,
-    `Salto de Nivel en Pase Estelar a Nivel ${nextLevel}`
-  );
+  // Transacción atómica: evita doble cobro con clics simultáneos y NUNCA incrementa user.level global.
+  await prisma.$transaction(async (tx) => {
+    const advanced = await tx.userSeasonPass.updateMany({
+      where: { id: userPass.id, level: userPass.level },
+      data: { level: nextLevel },
+    });
+    if (advanced.count === 0) {
+      throw new AppError('Tu nivel del Pase cambió hace un instante. Intenta de nuevo.', 409);
+    }
 
-  await prisma.userSeasonPass.update({
-    where: { id: userPass.id },
-    data: { level: nextLevel },
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { role: true, stardust: true },
+    });
+    if (!user) throw new AppError('Usuario no encontrado', 404);
+    const isAdmin = hasAnyRole(user.role, ['ADMIN']);
+    if (!isAdmin) {
+      const debited = await tx.user.updateMany({
+        where: { id: userId, stardust: { gte: SKIP_LEVEL_STARDUST_COST } },
+        data: { stardust: { decrement: SKIP_LEVEL_STARDUST_COST } },
+      });
+      if (debited.count === 0) {
+        throw new AppError(
+          `No tienes suficiente Stardust. Necesitas ⭐ ${SKIP_LEVEL_STARDUST_COST.toLocaleString()}.`,
+          400
+        );
+      }
+      await tx.stardustTransaction.create({
+        data: {
+          userId,
+          amount: -SKIP_LEVEL_STARDUST_COST,
+          reason: `Salto de Nivel en Pase Estelar a Nivel ${nextLevel}`,
+        },
+      });
+    }
   });
 
   return {

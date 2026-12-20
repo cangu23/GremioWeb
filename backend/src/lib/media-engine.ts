@@ -62,8 +62,11 @@ export function normalizeMediaUrl(url?: string | null): string {
 
   // If Cloudinary returned a relative public path (e.g. "v1785537025/gremio-estelar/pets/...")
   if (trimmed.startsWith('v1') || trimmed.startsWith('v17') || trimmed.startsWith('gremio-estelar/')) {
-    const cloudName = process.env.CLOUDINARY_CLOUD_NAME || 'dc10f4n6m';
-    return `https://res.cloudinary.com/${cloudName}/image/upload/${trimmed}`;
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+    if (cloudName) {
+      return `https://res.cloudinary.com/${cloudName}/image/upload/${trimmed}`;
+    }
+    return trimmed;
   }
 
   // If local uploads relative path

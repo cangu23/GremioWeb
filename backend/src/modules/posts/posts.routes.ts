@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { authenticate } from '../auth/authenticate';
 import { optionalAuth } from '../auth/optionalAuth';
 import { validateRequest } from '../auth/validateRequest';
-import { createPostSchema, createCommentSchema, reportPostSchema, reportCommentSchema } from './posts.validation';
+import { createPostSchema, updatePostSchema, createCommentSchema, reportPostSchema, reportCommentSchema } from './posts.validation';
 import * as PostsController from './posts.controller';
 
 const router = Router();
@@ -18,7 +18,7 @@ router.get('/:id', optionalAuth, PostsController.getPostById);
 
 // Protected routes with validation
 router.post('/', authenticate, validateRequest(createPostSchema), PostsController.createPost);
-router.put('/:id', authenticate, PostsController.updatePost);
+router.put('/:id', authenticate, validateRequest(updatePostSchema), PostsController.updatePost);
 router.delete('/:id', authenticate, PostsController.deletePost);
 
 // ========== REPORTS ==========

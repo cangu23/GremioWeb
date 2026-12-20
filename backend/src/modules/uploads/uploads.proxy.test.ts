@@ -19,7 +19,7 @@ vi.mock('../subscriptions/platform-subscriptions.service', () => ({
   getEffectivePlan: vi.fn(() => 'FREE'),
 }));
 
-import { validateProxyTargetUrl, handleProxyImage } from './uploads.controller';
+import { validateProxyTargetUrl, handleProxyImage, handleUploadPetImage } from './uploads.controller';
 
 function createMockRes() {
   const headers: Record<string, string> = {};
@@ -90,6 +90,35 @@ describe('Image Proxy SSRF Protection', () => {
     await handleProxyImage(req, res);
 
     expect(res.statusCode).toBe(415);
+  });
+
+  it('blocks redirect hops targeting private/loopback IPs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: false,
+        status: 302,
+        headers: new Headers({ location: 'https://127.0.0.1/secret.png' }),
+      }))
+    );
+
+    const req = { query: { url: 'https://93.184.216.34/redirect.png' } } as unknown as Request;
+    const res = createMockRes();
+
+    await handleProxyImage(req, res);
+
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect(res.statusCode).toBeLessThan(500);
+  });
+
+  it('rejects pet image uploads for non-STELLAR users with 403', async () => {
+    const req = { user: { id: 'u1', plan: 'FREE', role: 'USER' } } as unknown as Request;
+    const res = createMockRes();
+    const next = vi.fn();
+
+    await handleUploadPetImage(req, res, next);
+
+    expect(res.statusCode).toBe(403);
   });
 
   it('streams valid image responses with Content-Type and private cache header', async () => {

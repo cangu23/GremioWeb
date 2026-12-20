@@ -110,7 +110,7 @@ export const calculateStreak = async (userId: string) => {
 
   const todayStr = new Date().toISOString().split('T')[0];
   const yesterdayDate = new Date();
-  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
   const yesterdayStr = yesterdayDate.toISOString().split('T')[0];
 
   let currentStreak = 0;
@@ -121,7 +121,7 @@ export const calculateStreak = async (userId: string) => {
       const dStr = checkDate.toISOString().split('T')[0];
       if (dates.includes(dStr)) {
         currentStreak++;
-        checkDate.setDate(checkDate.getDate() - 1);
+        checkDate.setUTCDate(checkDate.getUTCDate() - 1);
       } else {
         break;
       }
@@ -136,7 +136,7 @@ export const calculateStreak = async (userId: string) => {
     bestStreak = 1;
     for (let i = 1; i < dates.length; i++) {
       const prevExpected = new Date(runningDate);
-      prevExpected.setDate(prevExpected.getDate() - 1);
+      prevExpected.setUTCDate(prevExpected.getUTCDate() - 1);
       const prevExpectedStr = prevExpected.toISOString().split('T')[0];
 
       if (dates[i] === prevExpectedStr) {
@@ -290,66 +290,77 @@ export const spinWithStardust = async (userId: string) => {
 
     await spendStardust(userId, EXTRA_SPIN_STARDUST_COST, 'Giro extra de Ruleta');
 
-    const prize = pickPrize();
-    const streakInfo = await calculateStreak(userId);
-    const streakBonusPercent = Math.min(50, Math.max(0, (streakInfo.currentStreak - 1) * 5));
-    
-    let finalXp = prize.value > 0 ? Math.round(prize.value * (1 + streakBonusPercent / 100)) : 0;
-    let finalStardust = prize.stardust || 0;
-    let chestDetails = null;
+    try {
+      const prize = pickPrize();
+      const streakInfo = await calculateStreak(userId);
+      const streakBonusPercent = Math.min(50, Math.max(0, (streakInfo.currentStreak - 1) * 5));
+      
+      let finalXp = prize.value > 0 ? Math.round(prize.value * (1 + streakBonusPercent / 100)) : 0;
+      let finalStardust = prize.stardust || 0;
+      let chestDetails = null;
 
-    if (prize.type === 'CHEST' && prize.chestType) {
-      chestDetails = await processChestReward(userId, prize.chestType);
-      finalXp += chestDetails.bonusXp;
-      finalStardust += chestDetails.bonusStardust;
-    }
+      if (prize.type === 'CHEST' && prize.chestType) {
+        chestDetails = await processChestReward(userId, prize.chestType);
+        finalXp += chestDetails.bonusXp;
+        finalStardust += chestDetails.bonusStardust;
+      }
 
-    // Multiplicador de XP del plan (prometido en /premium) aplicado al total.
-    const xpMultiplier = await getXpMultiplierForUser(userId);
-    if (finalXp > 0 && xpMultiplier > 1) {
-      finalXp = Math.max(1, Math.round(finalXp * xpMultiplier));
-    }
+      // Multiplicador de XP del plan (prometido en /premium) aplicado al total.
+      const xpMultiplier = await getXpMultiplierForUser(userId);
+      if (finalXp > 0 && xpMultiplier > 1) {
+        finalXp = Math.max(1, Math.round(finalXp * xpMultiplier));
+      }
 
-    if (finalXp > 0) {
-      await GamificationRepository.addXpToUser(userId, finalXp);
-      await syncUserLevelAfterXp(userId).catch(() => {});
-      // Los giros pagados aportan 25% al Pase Estelar y NUNCA disparan Prestigio
-      // 50+ para impedir convertir giros de 50 ★ en ganancia neta de Stardust.
-      await addSeasonPassXp(userId, Math.round(finalXp * 0.25), { allowPrestige: false }).catch(() => {});
-    }
-    if (finalStardust > 0) {
-      await addStardust(userId, finalStardust, `Ruleta (Extra): ${prize.label}`).catch(() => {});
-    }
+      if (finalXp > 0) {
+        await GamificationRepository.addXpToUser(userId, finalXp);
+        await syncUserLevelAfterXp(userId).catch(() => {});
+        // Los giros pagados aportan 25% al Pase Estelar y NUNCA disparan Prestigio
+        // 50+ para impedir convertir giros de 50 ★ en ganancia neta de Stardust.
+        await addSeasonPassXp(userId, Math.round(finalXp * 0.25), { allowPrestige: false }).catch(() => {});
+      }
+      if (finalStardust > 0) {
+        await addStardust(userId, finalStardust, `Ruleta (Extra): ${prize.label}`);
+      }
 
-    await prisma.rouletteSpin.create({
-      data: {
+      await prisma.rouletteSpin.create({
+        data: {
+          userId,
+          prize: prize.id,
+          prizeLabel: prize.label,
+          prizeValue: finalXp,
+        },
+      });
+
+      const prizeIndex = PRIZES.findIndex((p) => p.id === prize.id);
+      const segmentAngle = 360 / PRIZES.length;
+      const targetAngle = segmentAngle * prizeIndex;
+      const randomOffset = Math.random() * segmentAngle * 0.8;
+      const rotation = 720 + (360 - targetAngle - randomOffset);
+
+      let message = `¡Ganaste ${prize.label}! (+${finalXp} XP, ★ ${finalStardust} Stardust)`;
+      if (chestDetails && chestDetails.itemsWon.length > 0) {
+        message = `¡Abriste ${prize.label}! Ganaste +${finalXp} XP, ★ ${finalStardust} Stardust y ${chestDetails.itemsWon.join(', ')}`;
+      }
+
+      return {
+        prize,
+        rotation,
+        finalXp,
+        finalStardust,
+        chestDetails,
+        streakBonusPercent,
+        message,
+      };
+    } catch (err) {
+      console.error('[Roulette] Error tras descontar Stardust, reembolsando giro:', err);
+      await addStardust(
         userId,
-        prize: prize.id,
-        prizeLabel: prize.label,
-        prizeValue: finalXp,
-      },
-    });
-
-    const prizeIndex = PRIZES.findIndex((p) => p.id === prize.id);
-    const segmentAngle = 360 / PRIZES.length;
-    const targetAngle = segmentAngle * prizeIndex;
-    const randomOffset = Math.random() * segmentAngle * 0.8;
-    const rotation = 720 + (360 - targetAngle - randomOffset);
-
-    let message = `¡Ganaste ${prize.label}! (+${finalXp} XP, ★ ${finalStardust} Stardust)`;
-    if (chestDetails && chestDetails.itemsWon.length > 0) {
-      message = `¡Abriste ${prize.label}! Ganaste +${finalXp} XP, ★ ${finalStardust} Stardust y ${chestDetails.itemsWon.join(', ')}`;
+        EXTRA_SPIN_STARDUST_COST,
+        'Reembolso automático: error en giro de ruleta',
+        { skipMultiplier: true }
+      ).catch(() => {});
+      throw err;
     }
-
-    return {
-      prize,
-      rotation,
-      finalXp,
-      finalStardust,
-      chestDetails,
-      streakBonusPercent,
-      message,
-    };
   } finally {
     activeSpinUsers.delete(userId);
   }

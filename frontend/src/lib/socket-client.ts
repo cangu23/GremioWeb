@@ -44,6 +44,7 @@ const deriveSocketUrl = () => {
 const SOCKET_URL = deriveSocketUrl();
 
 let socket: Socket | null = null;
+let tokenListener: ((e: Event) => void) | null = null;
 
 export const getSocket = (): Socket | null => socket;
 
@@ -74,9 +75,9 @@ export const connectSocket = (): Socket => {
     timeout: 20000,
   });
 
-  if (typeof window !== 'undefined') {
-    const handleToken = (e: any) => {
-      const freshToken = e?.detail?.token || getAccessToken();
+  if (typeof window !== 'undefined' && !tokenListener) {
+    tokenListener = (e: Event) => {
+      const freshToken = (e as CustomEvent<{ token?: string }>)?.detail?.token || getAccessToken();
       if (freshToken && socket) {
         (socket as any).auth = { token: freshToken };
         if (!socket.connected) {
@@ -84,7 +85,7 @@ export const connectSocket = (): Socket => {
         }
       }
     };
-    window.addEventListener('auth:token', handleToken);
+    window.addEventListener('auth:token', tokenListener);
   }
 
   socket.on('connect_error', async (err) => {
@@ -110,6 +111,10 @@ export const connectSocket = (): Socket => {
 };
 
 export const disconnectSocket = () => {
+  if (typeof window !== 'undefined' && tokenListener) {
+    window.removeEventListener('auth:token', tokenListener);
+    tokenListener = null;
+  }
   if (socket) {
     socket.disconnect();
     socket = null;
@@ -123,6 +128,10 @@ export const disconnectSocket = () => {
 // los componentes que lo usan lo recrean al volver a iniciar sesión.
 if (typeof window !== 'undefined') {
   window.addEventListener('auth:unauthorized', () => {
+    if (tokenListener) {
+      window.removeEventListener('auth:token', tokenListener);
+      tokenListener = null;
+    }
     if (socket) {
       socket.removeAllListeners();
       socket.disconnect();

@@ -32,6 +32,7 @@ function DesktopAuthorizeContent() {
   const { showToast } = useToast();
 
   const port = searchParams?.get('port') || '48123';
+  const isValidPort = /^\d{1,5}$/.test(port) && Number(port) >= 1024 && Number(port) <= 65535;
   const state = searchParams?.get('state') || '';
   const clientName = searchParams?.get('client') || 'Estelar Forge';
 
@@ -58,6 +59,10 @@ function DesktopAuthorizeContent() {
 
   const handleAuthorize = async () => {
     if (!user) return;
+    if (!isValidPort) {
+      showToast('Puerto de redirección local inválido.', 'error');
+      return;
+    }
     setAuthorizing(true);
     try {
       const res = await apiFetch<{ token: string; user: any }>('/auth/desktop-token', {
@@ -173,11 +178,12 @@ function DesktopAuthorizeContent() {
             <div className={styles.userCard}>
               <div className={styles.avatarWrap}>
                 <img
-                  src={user.avatarUrl || '/avatars/default.png'}
+                  src={user.avatarUrl || '/hoshi.png'}
                   alt={user.displayName || user.username}
                   className={styles.avatar}
                   onError={(e) => {
-                    (e.target as HTMLImageElement).src = '/avatars/default.png';
+                    const img = e.target as HTMLImageElement;
+                    if (!img.src.endsWith('/hoshi.png')) img.src = '/hoshi.png';
                   }}
                 />
                 <span className={styles.onlineDot} />

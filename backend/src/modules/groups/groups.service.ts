@@ -192,24 +192,25 @@ export const sendGroupMessage = async (conversationId: string, userId: string, c
 export const addGroupMember = async (conversationId: string, userId: string, newMemberId: string) => {
   await assertMember(conversationId, userId);
 
-  const conversation = await prisma.groupConversation.findUnique({
-    where: { id: conversationId },
-    select: { id: true, name: true, createdById: true, _count: { select: { members: true } } },
-  });
-  if (!conversation) throw new AppError('Grupo no encontrado', 404);
-  if (conversation._count.members >= 20) {
-    throw new AppError('Un grupo no puede tener más de 20 miembros', 400);
-  }
-
   const target = await prisma.user.findUnique({ where: { id: newMemberId }, select: { id: true } });
   if (!target) throw new AppError('El usuario no existe', 404);
 
   try {
-    return await prisma.groupConversationMember.create({
-      data: { conversationId, userId: newMemberId },
+    return await prisma.$transaction(async (tx) => {
+      const count = await tx.groupConversationMember.count({ where: { conversationId } });
+      if (count >= 20) {
+        throw new AppError('Un grupo no puede tener más de 20 miembros', 400);
+      }
+      return tx.groupConversationMember.create({
+        data: { conversationId, userId: newMemberId },
+      });
     });
-  } catch {
-    throw new AppError('El usuario ya es miembro del grupo', 409);
+  } catch (err: any) {
+    if (err instanceof AppError) throw err;
+    if (err?.code === 'P2002') {
+      throw new AppError('El usuario ya es miembro del grupo', 409);
+    }
+    throw err;
   }
 };
 

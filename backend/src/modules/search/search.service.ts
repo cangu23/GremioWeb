@@ -7,12 +7,14 @@ export const globalSearch = async (query: string, limit = 5) => {
   }
 
   const q = query.trim();
+  const safeLimit = Math.min(20, Math.max(1, Number.isFinite(limit) ? Math.floor(limit) : 5));
   const cleanTag = q.replace(/^#/, '').toLowerCase();
 
   const [users, guilds, posts, events, hashtags] = await Promise.all([
     // Search users
     prisma.user.findMany({
       where: {
+        status: 'ACTIVE',
         OR: [
           { username: { contains: q, mode: 'insensitive' as any } },
           { displayName: { contains: q, mode: 'insensitive' as any } },
@@ -34,13 +36,21 @@ export const globalSearch = async (query: string, limit = 5) => {
             isVerified: true,
           },
         },
+        streamerProfile: {
+          select: {
+            displayName: true,
+            avatarUrl: true,
+            isVerified: true,
+          },
+        },
       },
-      take: limit,
+      take: safeLimit,
     }),
 
     // Search guilds
     prisma.guild.findMany({
       where: {
+        isSuspended: false,
         OR: [
           { name: { contains: q, mode: 'insensitive' as any } },
           { description: { contains: q, mode: 'insensitive' as any } },
@@ -53,12 +63,13 @@ export const globalSearch = async (query: string, limit = 5) => {
         logoUrl: true,
         _count: { select: { members: true } },
       },
-      take: limit,
+      take: safeLimit,
     }),
 
     // Search posts
     prisma.post.findMany({
       where: {
+        isHidden: false,
         content: { contains: q, mode: 'insensitive' as any },
       },
       select: {
@@ -74,7 +85,7 @@ export const globalSearch = async (query: string, limit = 5) => {
           },
         },
       },
-      take: limit,
+      take: safeLimit,
       orderBy: { createdAt: 'desc' },
     }),
 
@@ -94,7 +105,7 @@ export const globalSearch = async (query: string, limit = 5) => {
           select: { id: true, username: true },
         },
       },
-      take: limit,
+      take: safeLimit,
       orderBy: { date: 'asc' },
     }),
 
@@ -111,7 +122,7 @@ export const globalSearch = async (query: string, limit = 5) => {
             _count: { select: { posts: { where: { post: { isHidden: false } } } } },
           },
           orderBy: { posts: { _count: 'desc' } },
-          take: limit,
+          take: safeLimit,
         })
       : Promise.resolve([]),
   ]);

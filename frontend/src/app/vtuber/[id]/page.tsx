@@ -131,33 +131,36 @@ function ContentTypeIcon({ type, size = 16 }: { type: string | null; size?: numb
 }
 
 function StreamRewardTimer({ vtuberName }: { vtuberName: string }) {
+  const { user } = useAuth();
   const { showToast } = useToast();
   const [secondsLeft, setSecondsLeft] = useState(300);
   const [claimedCount, setClaimedCount] = useState(0);
 
   useEffect(() => {
+    if (!user) return;
     const timer = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          apiFetch('/gamification/stream-xp', {
-            method: 'POST',
-            body: JSON.stringify({ minutes: 5 }),
-          })
-            .then((res: any) => {
-              if (res?.xpAwarded) {
-                showToast(`✦ ¡+${res.xpAwarded} XP para tu perfil y Pase Estelar por ver a ${vtuberName}!`, 'success');
-                setClaimedCount(c => c + 1);
-              }
-            })
-            .catch(() => {});
-          return 300;
-        }
-        return prev - 1;
-      });
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
-
     return () => clearInterval(timer);
-  }, [vtuberName, showToast]);
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || secondsLeft !== 0) return;
+    setSecondsLeft(300);
+    apiFetch('/gamification/stream-xp', {
+      method: 'POST',
+      body: JSON.stringify({ minutes: 5 }),
+    })
+      .then((res: any) => {
+        if (res?.xpAwarded) {
+          showToast(`✦ ¡+${res.xpAwarded} XP para tu perfil y Pase Estelar por ver a ${vtuberName}!`, 'success');
+          setClaimedCount(c => c + 1);
+        }
+      })
+      .catch(() => {});
+  }, [user, secondsLeft, vtuberName, showToast]);
+
+  if (!user) return null;
 
   const mins = Math.floor(secondsLeft / 60);
   const secs = secondsLeft % 60;
@@ -177,7 +180,7 @@ function StreamRewardTimer({ vtuberName }: { vtuberName: string }) {
       fontSize: '0.78rem',
       fontWeight: 700,
     }}>
-      <span>✦ Ganando Stardust en {formattedTime}</span>
+      <span>✦ Ganando XP en {formattedTime}</span>
       {claimedCount > 0 && <span style={{ color: '#00e676' }}>({claimedCount}x ⭐)</span>}
     </div>
   );
@@ -353,14 +356,15 @@ function VtuberPublicProfile() {
 
   const handleFollow = async () => {
     if (!currentUser) { router.push('/login'); return; }
+    const targetId = profile?.id ?? id;
     setFollowLoading(true);
     try {
       if (isFollowed) {
-        await apiFetch(`/social/unfollow/${id}`, { method: 'POST' });
+        await apiFetch(`/social/unfollow/${targetId}`, { method: 'POST' });
         setIsFollowed(false);
         setProfile(prev => prev ? { ...prev, _count: { ...prev._count, followers: prev._count.followers - 1 } } : prev);
       } else {
-        await apiFetch(`/social/follow/${id}`, { method: 'POST' });
+        await apiFetch(`/social/follow/${targetId}`, { method: 'POST' });
         setIsFollowed(true);
         setProfile(prev => prev ? { ...prev, _count: { ...prev._count, followers: prev._count.followers + 1 } } : prev);
       }
@@ -376,7 +380,7 @@ function VtuberPublicProfile() {
       const res = await apiFetch('/payments/paypal/create-order', {
         method: 'POST',
         body: JSON.stringify({
-          recipientId: String(id),
+          recipientId: String(profile?.id ?? id),
           amount: donateAmount,
           message: donateMessage || undefined,
           type: 'DONATION',
@@ -394,12 +398,14 @@ function VtuberPublicProfile() {
 
   const loadFollowers = async () => {
     setShowFollowers(true);
-    try { const data = await apiFetch(`/social/followers/${id}`); setFollowers(data); } catch { /* silent */ }
+    const targetId = profile?.id ?? id;
+    try { const data = await apiFetch(`/social/followers/${targetId}`); setFollowers(data); } catch { /* silent */ }
   };
 
   const loadFollowing = async () => {
     setShowFollowing(true);
-    try { const data = await apiFetch(`/social/following/${id}`); setFollowing(data); } catch { /* silent */ }
+    const targetId = profile?.id ?? id;
+    try { const data = await apiFetch(`/social/following/${targetId}`); setFollowing(data); } catch { /* silent */ }
   };
 
   /* ─── Derived data ─── */

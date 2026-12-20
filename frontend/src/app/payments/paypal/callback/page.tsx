@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, notifyStardustChanged } from '@/lib/api';
 import { useToast } from '@/lib/ToastContext';
 import { useAuth } from '@/lib/AuthContext';
 import Link from 'next/link';
@@ -52,12 +52,21 @@ function PayPalCallbackContent() {
         if (res?.success) {
           setSuccess(true);
           setResultData(res);
+          notifyStardustChanged();
           showToast(res.message || '¡Pago con PayPal procesado con éxito!', 'success');
         } else {
           setError(res?.message || 'No se pudo verificar la orden con PayPal.');
         }
       } catch (err: any) {
-        setError(err?.message || 'Error al procesar la captura del pago en PayPal.');
+        const msg = String(err?.message || '');
+        if (err?.status === 409 || /ya fue procesada/i.test(msg)) {
+          setSuccess(true);
+          setResultData({ message: '¡Tu pago ya había sido confirmado y procesado!' });
+          notifyStardustChanged();
+          showToast('¡Pago confirmado!', 'success');
+        } else {
+          setError(msg || 'Error al procesar la captura del pago en PayPal.');
+        }
       } finally {
         setLoading(false);
       }

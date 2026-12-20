@@ -78,13 +78,15 @@ ENV HOSTNAME=0.0.0.0
 # Copy standalone output (self-contained Next.js server).
 # En monorepo, el standalone genera una subcarpeta frontend/ (standalone/frontend/server.js)
 # porque el workspace vive en frontend/ dentro del tracing root.
-COPY --from=builder /app/frontend/.next/standalone ./
+COPY --from=builder --chown=node:node /app/frontend/.next/standalone ./
 
 # Copy static files (not included in standalone by default)
-COPY --from=builder /app/frontend/.next/static ./frontend/.next/static
+COPY --from=builder --chown=node:node /app/frontend/.next/static ./frontend/.next/static
 
 # Copy public assets
-COPY --from=builder /app/frontend/public ./frontend/public
+COPY --from=builder --chown=node:node /app/frontend/public ./frontend/public
+
+USER node
 
 EXPOSE 3000
 
@@ -137,7 +139,9 @@ COPY --from=builder /app/frontend/public ./frontend/public
 EXPOSE 4000
 
 # Copy startup script
-COPY start.sh /start.sh
-RUN chmod +x /start.sh
+COPY --chown=node:node start.sh /start.sh
+RUN chmod +x /start.sh && mkdir -p /app/backend/uploads && chown -R node:node /app /start.sh
+
+USER node
 
 CMD ["/start.sh"]

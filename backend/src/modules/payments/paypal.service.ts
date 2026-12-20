@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import AppError from '../../errors/AppError';
 import { PLATFORM_PLANS } from '../subscriptions/platform-subscriptions.service';
-import { VERIFICATION_PRICE, VERIFICATION_DURATION_DAYS, hasAnyRole } from '@gremio-estelar/shared';
+import { VERIFICATION_PRICE, VERIFICATION_DURATION_DAYS, hasAnyRole, PLAN_RANK } from '@gremio-estelar/shared';
 import prisma from '../../database/prisma';
 import { validateCreatorCode, recordCreatorPurchase } from '../creators/creator-codes.service';
 import {
@@ -100,6 +100,28 @@ export const createPayPalOrder = async (params: CreatePayPalOrderParams) => {
     if (Math.abs(amount - planInfo.price) > 0.01) {
       throw new AppError('El monto no coincide con el precio del plan seleccionado', 400);
     }
+    if (type === 'GIFT_PLAN') {
+      if (!recipientId) {
+        throw new AppError('Falta el destinatario del regalo', 400);
+      }
+      if (recipientId === userId) {
+        throw new AppError('No puedes regalarte un plan a ti mismo', 400);
+      }
+      const recipient = await prisma.user.findUnique({
+        where: { id: recipientId },
+        select: { id: true, plan: true, platformSubscription: { select: { plan: true, status: true, currentPeriodEnd: true } } },
+      });
+      if (!recipient) {
+        throw new AppError('El usuario destinatario no existe', 404);
+      }
+      const recSub = recipient.platformSubscription;
+      const activePlan = recSub && recSub.status === 'ACTIVE' && recSub.currentPeriodEnd > new Date()
+        ? recSub.plan
+        : 'FREE';
+      if ((PLAN_RANK[activePlan] ?? 0) > (PLAN_RANK[planKey as string] ?? 0)) {
+        throw new AppError(`El destinatario ya tiene un plan superior activo (${activePlan}).`, 400);
+      }
+    }
   } else if (type === 'VERIFICATION') {
     // Insignia de verificación: precio fijo de $1.50 USD / mes (server-side).
     if (Math.abs(amount - VERIFICATION_PRICE) > 0.01) {
@@ -166,33 +188,36 @@ export const createPayPalOrder = async (params: CreatePayPalOrderParams) => {
     throw new AppError('Tipo de pago no soportado', 400);
   }
 
+  let validatedCreatorCode: string | undefined;
+  if (creatorCode && creatorCode.trim()) {
+    const check = await validateCreatorCode(creatorCode.trim(), userId).catch(() => null);
+    if (check && check.valid && check.code) {
+      validatedCreatorCode = check.code;
+    }
+  }
+
   const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
   const clientTxId = `PAYPAL_${type}_${userId.slice(0, 8)}_${Date.now()}`;
 
-  let pendingTxId = '';
-  try {
-    // Registrar intención de pago en la BD
-    const pendingTx = await prisma.systemLog.create({
-      data: {
-        level: 'INFO',
-        message: `PAYPAL_PENDING:${clientTxId}`,
-        context: JSON.stringify({
-          userId,
-          amount,
-          type,
-          planKey,
-          recipientId,
-          message,
-          anonymous,
-          creatorCode: creatorCode ? creatorCode.trim().toUpperCase() : undefined,
-          createdAt: new Date().toISOString(),
-        }),
-      },
-    });
-    pendingTxId = pendingTx.id;
-  } catch (dbErr) {
-    console.warn('[PayPal Warning] No se pudo guardar el log de intención de pago:', dbErr);
-  }
+  // Registrar intención de pago en la BD (fallar rápido antes de cobrar en PayPal)
+  const pendingTx = await prisma.systemLog.create({
+    data: {
+      level: 'INFO',
+      message: `PAYPAL_PENDING:${clientTxId}`,
+      context: JSON.stringify({
+        userId,
+        amount,
+        type,
+        planKey,
+        recipientId,
+        message,
+        anonymous,
+        creatorCode: validatedCreatorCode,
+        createdAt: new Date().toISOString(),
+      }),
+    },
+  });
+  const pendingTxId = pendingTx.id;
 
   const returnUrl = `${frontendUrl}/payments/paypal/callback?txId=${pendingTxId}&clientTxId=${clientTxId}`;
   const cancelUrl = `${frontendUrl}/payments/paypal/callback?txId=${pendingTxId}&status=canceled`;
@@ -329,9 +354,18 @@ async function processPayPalPayment(clientTxId: string, txLog: { id: string; con
       const isGift = Boolean(recipientId && recipientId !== userId);
       const targetUserId = isGift ? recipientId! : userId;
 
-      // Activar suscripción por 30 días (inline de activatePlatformPlan para
-      // mantener todo dentro de esta transacción — no se pueden anidar).
-      const periodEnd = new Date();
+      // Activar suscripción apilando 30 días sobre el periodo activo vigente
+      // y evitando degradar un plan superior activo.
+      const existingSub = await tx.platformSubscription.findUnique({
+        where: { userId: targetUserId },
+      });
+      const now = new Date();
+      const hasActiveSub = Boolean(existingSub && existingSub.status === 'ACTIVE' && existingSub.currentPeriodEnd > now);
+      if (hasActiveSub && (PLAN_RANK[existingSub!.plan] ?? 0) > (PLAN_RANK[planName] ?? 0)) {
+        throw new AppError(`El destinatario ya tiene un plan superior activo (${existingSub!.plan}).`, 400);
+      }
+      const baseDate = hasActiveSub ? existingSub!.currentPeriodEnd : now;
+      const periodEnd = new Date(baseDate);
       periodEnd.setDate(periodEnd.getDate() + 30);
       await tx.platformSubscription.upsert({
         where: { userId: targetUserId },
@@ -348,10 +382,16 @@ async function processPayPalPayment(clientTxId: string, txLog: { id: string; con
         data: { plan: planName, ...(verifiedUntil ? { verifiedUntil } : {}) },
       });
 
+      let creatorCodeBonusValid = false;
+      if (creatorCode && creatorCode.trim()) {
+        const codeCheck = await validateCreatorCode(creatorCode.trim(), userId).catch(() => null);
+        creatorCodeBonusValid = Boolean(codeCheck && codeCheck.valid);
+      }
+
       const bonusMap: Record<string, number> = { ASTRO: 500, NOVA: 1500, STELLAR: 5000 };
       let bonusStardust = bonusMap[planName] || 500;
-      if (creatorCode) {
-        bonusStardust += Math.round(bonusStardust * 0.10); // +10% extra por apoyar creador
+      if (creatorCodeBonusValid) {
+        bonusStardust += Math.round(bonusStardust * 0.10); // +10% extra por apoyar creador válido
       }
 
       await tx.user.update({
@@ -630,6 +670,9 @@ export const capturePayPalOrder = async (orderId: string, clientTxId: string, db
       throw new AppError('Pagos simulados no están permitidos en entorno de producción sin credenciales reales de PayPal.', 403);
     }
   } else {
+    if (typeof orderId !== 'string' || !/^[A-Z0-9-]{8,36}$/i.test(orderId)) {
+      throw new AppError('orderId de PayPal inválido', 400);
+    }
     try {
       const response = await fetch(`${getPayPalBaseUrl()}/v2/checkout/orders/${orderId}/capture`, {
         method: 'POST',
@@ -762,7 +805,7 @@ export async function verifyPayPalWebhookSignature(
 
   let certPem: string;
   try {
-    const certRes = await fetch(certUrlStr);
+    const certRes = await fetch(certUrlStr, { redirect: 'error' });
     if (!certRes.ok) return false;
     certPem = await certRes.text();
   } catch {
@@ -772,9 +815,14 @@ export async function verifyPayPalWebhookSignature(
   const publicKey = extractPublicKeyFromCertChain(certPem);
   if (!publicKey) return false;
 
+  if (!/sha256/i.test(String(authAlgo))) {
+    console.warn('[PayPal Webhook] Algoritmo no soportado (se requiere SHA256):', authAlgo);
+    return false;
+  }
+
   // Mensaje firmado por PayPal: "transmission_id|transmission_time|webhook_id|crc32(decimal)"
   const message = `${transmissionId}|${transmissionTime}|${webhookId}|${crc32Decimal(Buffer.from(rawBody, 'utf8'))}`;
-  const algorithm = /sha256/i.test(String(authAlgo)) ? 'RSA-SHA256' : 'RSA-SHA1';
+  const algorithm = 'RSA-SHA256';
 
   try {
     return crypto.verify(

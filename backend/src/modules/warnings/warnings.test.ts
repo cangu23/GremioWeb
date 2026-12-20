@@ -80,7 +80,7 @@ describe('WarningsService', () => {
 
       expect(result.warning.strike).toBe(1);
       expect(mockPrisma.warning.create).toHaveBeenCalledWith({
-        data: { userId, warnedById, reason: reason.trim(), strike: 1 },
+        data: { userId, warnedById, reason: reason.trim(), strike: 1, autoBanned: false },
       });
     });
 

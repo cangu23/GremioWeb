@@ -6,9 +6,18 @@ import { checkSingleVTuber } from '../vtubers/stream-monitor.service';
 import { checkSingleStreamer } from '../streamers/stream-monitor.service';
 
 export const findByEmail = async (email: string) => {
-  return prisma.user.findUnique({
-    where: { email },
+  const trimmed = email.trim();
+  const normalized = trimmed.toLowerCase();
+  const exact = await prisma.user.findUnique({
+    where: { email: normalized },
   });
+  if (exact) return exact;
+  if (prisma.user.findFirst) {
+    return prisma.user.findFirst({
+      where: { email: { equals: trimmed, mode: 'insensitive' } },
+    });
+  }
+  return null;
 };
 
 export const findByUsername = async (username: string) => {
@@ -159,17 +168,15 @@ export const searchByUsername = async (query: string) => {
 };
 
 export const findByRole = async (role: string) => {
-  const roleUpper = role.toUpperCase();
-  const roleLower = role.toLowerCase();
-  return prisma.user.findMany({
+  const roleUpper = role.trim().toUpperCase();
+  const rows = await prisma.user.findMany({
     where: {
       OR: [
         { role: { contains: roleUpper } },
-        { role: { contains: roleLower } },
-        { displayedRole: { contains: roleUpper } },
-        { displayedRole: { contains: roleLower } },
+        { displayedRole: { equals: roleUpper } },
       ],
     },
+    take: 100,
     select: {
       id: true,
       username: true,
@@ -210,6 +217,9 @@ export const findByRole = async (role: string) => {
     },
     orderBy: { username: 'asc' },
   });
+  return rows.filter(
+    (u) => parseUserRoles(u.role).includes(roleUpper) || (u.displayedRole || '').toUpperCase() === roleUpper
+  );
 };
 
 export const updateUser = async (id: string, data: Record<string, unknown>) => {

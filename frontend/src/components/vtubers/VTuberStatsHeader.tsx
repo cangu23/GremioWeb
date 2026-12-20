@@ -61,7 +61,7 @@ export default function VTuberStatsHeader({ totalVtubers, liveCount, featuredCou
         {/* CTA Button */}
         {user ? (
           <Link
-            href={isVtuber ? '/vtuber-profile' : '/notifications'}
+            href={isVtuber ? '/vtuber-profile' : '/postulaciones'}
             style={{
               padding: '12px 22px',
               borderRadius: '14px',

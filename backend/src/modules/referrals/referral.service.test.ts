@@ -2,22 +2,21 @@ import { describe, it, expect } from 'vitest';
 import { isWhitelistedUser, isDisposableEmail, hashIp } from './referral.service';
 
 describe('Referral Service & Anti-Multi-Account Protections', () => {
-  describe('Whitelist for Testers & Admins', () => {
-    it('whitelists the requested tester accounts: hoshi, gremioestelar, ryu, guren', () => {
-      expect(isWhitelistedUser({ username: 'hoshi' })).toBe(true);
-      expect(isWhitelistedUser({ username: 'hoshi hoshi' })).toBe(true);
-      expect(isWhitelistedUser({ username: 'HoshiHoshi' })).toBe(true);
-      expect(isWhitelistedUser({ username: 'gremioestelar' })).toBe(true);
-      expect(isWhitelistedUser({ displayName: 'Gremio Estelar' })).toBe(true);
-      expect(isWhitelistedUser({ username: 'ryu' })).toBe(true);
-      expect(isWhitelistedUser({ displayName: 'Ryu' })).toBe(true);
-      expect(isWhitelistedUser({ username: 'guren' })).toBe(true);
-      expect(isWhitelistedUser({ displayName: 'Guren' })).toBe(true);
+  describe('Whitelist for Staff & Admins (role-based only)', () => {
+    it('does NOT whitelist normal users even if their username matches legacy tester names', () => {
+      expect(isWhitelistedUser({ username: 'hoshi', role: 'USER' })).toBe(false);
+      expect(isWhitelistedUser({ username: 'hoshi_smurf', role: 'USER' })).toBe(false);
+      expect(isWhitelistedUser({ username: 'gremioestelar', role: 'USER' })).toBe(false);
+      expect(isWhitelistedUser({ username: 'ryu', role: 'USER' })).toBe(false);
+      expect(isWhitelistedUser({ username: 'guren', role: 'USER' })).toBe(false);
+      expect(isWhitelistedUser({ username: 'hoshi' })).toBe(false);
     });
 
-    it('whitelists users with role ADMIN or OWNER', () => {
+    it('whitelists users with staff, ADMIN, or OWNER role', () => {
       expect(isWhitelistedUser({ username: 'anyadmin', role: 'ADMIN' })).toBe(true);
       expect(isWhitelistedUser({ username: 'theowner', role: 'OWNER' })).toBe(true);
+      expect(isWhitelistedUser({ username: 'moduser', role: 'MODERATOR' })).toBe(true);
+      expect(isWhitelistedUser({ username: 'staffuser', role: 'STAFF' })).toBe(true);
     });
 
     it('does NOT whitelist normal users', () => {

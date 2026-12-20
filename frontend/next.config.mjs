@@ -19,6 +19,10 @@ const nextConfig = {
         source: '/api/:path*',
         destination: 'http://127.0.0.1:4001/api/:path*',
       },
+      {
+        source: '/uploads/:path*',
+        destination: 'http://127.0.0.1:4001/uploads/:path*',
+      },
       // WebSocket upgrade requests also go through the same host.
       // Dos entradas: el path raíz exacto (/socket.io sin segmentos, que es el
       // que usa el handshake de Socket.IO con trailing-slash normalizado por

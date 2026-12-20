@@ -1,4 +1,5 @@
 import AppError from '../../errors/AppError';
+import prisma from '../../database/prisma';
 import * as EventsRepository from './events.repository';
 import * as UserRepository from '../users/user.repository';
 import * as NotificationsService from '../notifications/notifications.service';
@@ -75,13 +76,23 @@ export const update = async (id: string, payload: UpdateEventPayload, userId: st
     throw new AppError('No tienes permiso para editar este evento.', 403);
   }
 
-  const updateData = { ...payload } as Record<string, unknown>;
+  const raw = payload as Record<string, unknown>;
+  const updateData: Record<string, unknown> = {};
+  for (const key of ['title', 'description', 'location', 'coverUrl', 'maxAttendees', 'status', 'isVip'] as const) {
+    if (raw[key] !== undefined) updateData[key] = raw[key];
+  }
   if (payload.date) {
     const eventDate = new Date(payload.date);
     if (isNaN(eventDate.getTime())) {
       throw new AppError('Fecha del evento inválida.', 400);
     }
     updateData.date = eventDate;
+  }
+  if (updateData.isVip === true) {
+    const creator = await UserRepository.findById(userId);
+    if (getEffectivePlan(creator?.plan, creator?.role) !== 'STELLAR') {
+      throw new AppError('Solo miembros con Plan Stellar Elite pueden marcar eventos como VIP.', 403);
+    }
   }
 
   return EventsRepository.updateEvent(id, updateData);
@@ -115,19 +126,30 @@ export const attend = async (eventId: string, userId: string) => {
     }
   }
 
-  const existing = await EventsRepository.findAttendee(eventId, userId);
-  if (existing) {
-    throw new AppError('Ya estás inscrito en este evento.', 409);
-  }
+  try {
+    await prisma.$transaction(async (tx) => {
+      const existing = await tx.eventAttendee.findUnique({
+        where: { eventId_userId: { eventId, userId } },
+      });
+      if (existing) {
+        throw new AppError('Ya estás inscrito en este evento.', 409);
+      }
 
-  if (event.maxAttendees) {
-    const count = await EventsRepository.countAttendees(eventId);
-    if (count >= event.maxAttendees) {
-      throw new AppError('El evento ha alcanzado el límite de asistentes.', 400);
+      if (event.maxAttendees) {
+        const count = await tx.eventAttendee.count({ where: { eventId } });
+        if (count >= event.maxAttendees) {
+          throw new AppError('El evento ha alcanzado el límite de asistentes.', 400);
+        }
+      }
+
+      await tx.eventAttendee.create({ data: { eventId, userId } });
+    });
+  } catch (err: any) {
+    if (err?.code === 'P2002') {
+      throw new AppError('Ya estás inscrito en este evento.', 409);
     }
+    throw err;
   }
-
-  await EventsRepository.createAttendee(eventId, userId);
   await awardXpForAction(userId, 'ATTEND_EVENT', {
     dedupeKey: `ATTEND_EVENT:${userId}:${eventId}`,
   }).catch(() => {});

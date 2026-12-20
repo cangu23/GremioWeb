@@ -161,6 +161,29 @@ class TestCompressAnimated:
         loop = img.info.get("loop", -1)
         assert loop == 0, f"Expected loop=0 (infinite), got loop={loop}"
 
+    def test_preserves_short_gif_frame_duration(self):
+        """Short GIF frame duration (50ms) must NOT be slowed down 10x to 500ms."""
+        frames = [
+            Image.new("RGB", (64, 64), color=(255, 0, 0)),
+            Image.new("RGB", (64, 64), color=(0, 255, 0)),
+            Image.new("RGB", (64, 64), color=(0, 0, 255)),
+        ]
+        raw = io.BytesIO()
+        frames[0].save(raw, format="GIF", save_all=True, append_images=frames[1:], duration=50, loop=0)
+        buf, fmt, w, h = compress_animated(raw.getvalue())
+        assert fmt == "webp"
+        import struct
+        pos = 12
+        durations = []
+        while pos + 8 <= len(buf):
+            tag = buf[pos : pos + 4]
+            size = struct.unpack("<I", buf[pos + 4 : pos + 8])[0]
+            if tag == b"ANMF":
+                durations.append(int.from_bytes(buf[pos + 20 : pos + 23], "little"))
+            pos += 8 + size + (size & 1)
+        assert len(durations) == 3, f"Expected 3 ANMF frames, got {durations}"
+        assert all(20 <= d <= 120 for d in durations), f"Expected ~50ms frame durations, got {durations}"
+
 
 # ===========================================================================
 # optimize() — main entry point

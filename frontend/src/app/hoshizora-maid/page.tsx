@@ -832,7 +832,7 @@ function HoshizoraMaidContent() {
       try {
         const [maidsData, settingsData] = await Promise.allSettled([
           apiFetch('/users/role/MAID', {}),
-          apiFetch('/admin/settings', {}),
+          apiFetch('/cafe-settings', {}),
         ]);
 
         if (maidsData.status === 'fulfilled' && Array.isArray(maidsData.value) && maidsData.value.length > 0) {

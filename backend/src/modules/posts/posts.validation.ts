@@ -4,12 +4,18 @@ export const createPostSchema = z.object({
   body: z.object({
     content: z.string().max(2000, 'La publicación es demasiado larga (máx 2000 caracteres)').optional().or(z.literal('')),
     mediaUrl: z.string().optional().or(z.literal('')),
-    isPinned: z.boolean().optional(),
     pollData: z.string().optional(),
     mentions: z.array(z.string()).optional(),
   }).refine((data) => (data.content && data.content.trim().length > 0) || (data.mediaUrl && data.mediaUrl.trim().length > 0) || (data.pollData && data.pollData.trim().length > 0), {
     message: 'La publicación debe contener texto, imagen o una encuesta.',
     path: ['content'],
+  }),
+});
+
+export const updatePostSchema = z.object({
+  body: z.object({
+    content: z.string().max(2000, 'La publicación es demasiado larga (máx 2000 caracteres)').optional().or(z.literal('')),
+    mediaUrl: z.string().optional().nullable().or(z.literal('')),
   }),
 });
 

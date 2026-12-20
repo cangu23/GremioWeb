@@ -138,6 +138,8 @@ export const getLiveVtubers = async () => {
   const profiles = await prisma.vTuberProfile.findMany({
     where: {
       isLive: true,
+      isApproved: true,
+      isHidden: false,
       user: {
         role: { contains: 'VTUBER' },
       },
@@ -197,7 +199,7 @@ export const getFeaturedVtubers = async () => {
   const featuredWithPosts = await Promise.all(
     profiles.map(async (profile) => {
       const posts = await prisma.post.findMany({
-        where: { userId: profile.userId },
+        where: { userId: profile.userId, isHidden: false },
         orderBy: { createdAt: 'desc' },
         take: 3,
         include: postIncludes,

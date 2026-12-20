@@ -6,6 +6,7 @@ import prisma from '../database/prisma';
 import * as NotificationsService from '../modules/notifications/notifications.service';
 import { sanitizeMessage, isValidCuid, isValidImageUrl, createSocketRateLimiter } from '../utils/sanitize';
 import { canModerateContent } from '@gremio-estelar/shared';
+import { getEffectivePlan, planMeetsOrExceeds } from '../modules/subscriptions/platform-subscriptions.service';
 
 interface AuthenticatedSocket extends Socket {
   userId?: string;
@@ -121,7 +122,15 @@ export const createSocketServer = (httpServer: HttpServer) => {
     }
 
     try {
-      const decoded = jwt.verify(token as string, env.JWT_ACCESS_SECRET) as { userId: string; username?: string };
+      const decoded = jwt.verify(token as string, env.JWT_ACCESS_SECRET) as {
+        userId?: string;
+        username?: string;
+        purpose?: string;
+        client?: string;
+      };
+      if (!decoded.userId || decoded.purpose || decoded.client) {
+        return next(new Error('Invalid token'));
+      }
       socket.userId = decoded.userId;
 
       // Load the account from the DB: this enforces account status (suspended /
@@ -173,6 +182,7 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Handle Direct Messages
     socket.on('dm:message', async (data: { receiverId: string; content: string }) => {
+      if (!data || typeof data !== 'object') return;
       // Rate limiting
       if (!messageLimiter.allow(userId)) {
         socket.emit('dm:error', { message: 'Enviando mensajes muy rápido. Espera unos segundos.' });
@@ -251,6 +261,7 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Handle typing indicators for DMs
     socket.on('dm:typing', (data: { receiverId: string; isTyping: boolean }) => {
+      if (!data || typeof data !== 'object' || !data.receiverId) return;
       if (!typingLimiter.allow(userId)) return; // silencioso: evento efímero
       socket.to(`user:${data.receiverId}`).emit('dm:typing', {
         userId,
@@ -261,15 +272,25 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Handle reactions on DMs (emoji -> userIds, persisted on the message)
     socket.on('dm:reaction', async (data: { messageId: string; emoji: string }) => {
+      if (!data || typeof data !== 'object') return;
       if (!reactionLimiter.allow(userId)) {
         socket.emit('chat:error', { message: 'Reaccionando muy rápido. Espera unos segundos.' });
         return;
       }
       if (!data.messageId || !isValidCuid(data.messageId)) return;
       const emoji = String(data.emoji || '').trim();
-      if (!emoji || emoji.length > 48) return;
+      if (!emoji || emoji.length > 16 || /[<>]/.test(emoji)) return;
 
       try {
+        const reactor = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { plan: true, role: true },
+        });
+        if (!planMeetsOrExceeds(getEffectivePlan(reactor?.plan, reactor?.role), 'NOVA')) {
+          socket.emit('chat:error', { message: 'Las reacciones animadas son exclusivas de Nova Pro y Stellar Elite.' });
+          return;
+        }
+
         const message = await prisma.directMessage.findUnique({ where: { id: data.messageId } });
         if (!message) {
           socket.emit('chat:error', { message: 'Mensaje no encontrado' });
@@ -310,7 +331,7 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Handle read receipts for DMs
     socket.on('dm:read', async (data: { messageIds: string[] }) => {
-      if (!data.messageIds?.length) return;
+      if (!data || typeof data !== 'object' || !Array.isArray(data.messageIds) || !data.messageIds.length) return;
       if (!readLimiter.allow(userId)) return; // silencioso: se reintentará solo
       // Limita el tamaño del IN clause — un cliente abusivo podía mandar miles
       // de IDs en un solo evento y generar consultas gigantes a la BD.
@@ -353,22 +374,29 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Join a guild's channels for real-time messaging (members only)
     socket.on('guild:join', async (data: { guildId: string }) => {
-      if (!data.guildId || !isValidCuid(data.guildId)) return;
+      if (!data || typeof data !== 'object' || !data.guildId || !isValidCuid(data.guildId)) return;
       try {
-        // Verify membership before joining — otherwise non-members could
-        // subscribe to any guild room and read its channel messages.
+        // Verify membership & guild status before joining — otherwise non-members or
+        // suspended guilds could still broadcast/read channel messages.
         const member = await prisma.guildMember.findUnique({
           where: { guildId_userId: { guildId: data.guildId, userId } },
-          select: { id: true },
+          select: { id: true, guild: { select: { isSuspended: true } } },
         });
         if (!member) {
           socket.emit('guild:error', { message: 'No eres miembro de este gremio.' });
           return;
         }
+        if (member.guild?.isSuspended) {
+          socket.emit('guild:error', { message: 'Este gremio se encuentra suspendido.' });
+          return;
+        }
         const room = `guild:${data.guildId}`;
         socket.join(room);
-        (socket.data.guilds as Set<string>).add(data.guildId);
-        addOnlineUser(data.guildId, userId);
+        const joinedSet = socket.data.guilds as Set<string>;
+        if (!joinedSet.has(data.guildId)) {
+          joinedSet.add(data.guildId);
+          addOnlineUser(data.guildId, userId);
+        }
         broadcastOnline(data.guildId);
         console.log(`[Socket] ${username} joined guild room: ${room}`);
       } catch (err) {
@@ -378,17 +406,18 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Leave a guild's channels
     socket.on('guild:leave', (data: { guildId: string }) => {
+      if (!data || typeof data !== 'object' || !data.guildId) return;
       const room = `guild:${data.guildId}`;
       socket.leave(room);
-      (socket.data.guilds as Set<string>).delete(data.guildId);
+      const removed = (socket.data.guilds as Set<string>).delete(data.guildId);
       // Solo se propaga la baja si el usuario no tiene OTRA pestaña en el gremio
-      if (removeOnlineUser(data.guildId, userId)) broadcastOnline(data.guildId);
+      if (removed && removeOnlineUser(data.guildId, userId)) broadcastOnline(data.guildId);
       console.log(`[Socket] ${username} left guild room: ${room}`);
     });
 
     // Handle guild typing events
     socket.on('guild:typing', (data: { guildId: string; channelId: string; isTyping: boolean }) => {
-      if (!data?.guildId || !isValidCuid(data.guildId)) return;
+      if (!data || typeof data !== 'object' || !data.guildId || !isValidCuid(data.guildId)) return;
       if (!(socket.data.guilds as Set<string> | undefined)?.has(data.guildId)) return;
       if (!typingLimiter.allow(userId)) return; // silencioso: evento efímero
       socket.to(`guild:${data.guildId}`).emit('guild:typing', {
@@ -402,6 +431,7 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Send a message to a guild channel
     socket.on('guild:message', async (data: { guildId: string; channelId: string; content?: string; imageUrl?: string }) => {
+      if (!data || typeof data !== 'object') return;
       // Rate limiting
       if (!messageLimiter.allow(userId)) {
         socket.emit('guild:error', { message: 'Enviando mensajes muy rápido. Espera unos segundos.' });
@@ -424,12 +454,17 @@ export const createSocketServer = (httpServer: HttpServer) => {
       if (!content && !cleanImageUrl) return;
 
       try {
-        // Verify membership
+        // Verify membership & guild status
         const member = await prisma.guildMember.findUnique({
           where: { guildId_userId: { guildId: data.guildId, userId } },
+          include: { guild: { select: { isSuspended: true } } },
         });
         if (!member) {
           socket.emit('guild:error', { message: 'No eres miembro de este gremio.' });
+          return;
+        }
+        if (member.guild?.isSuspended) {
+          socket.emit('guild:error', { message: 'Este gremio se encuentra suspendido.' });
           return;
         }
 
@@ -487,7 +522,7 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Handle guild message deletion
     socket.on('guild:delete-message', async (data: { messageId: string; guildId: string; channelId: string }) => {
-      if (!data?.messageId || !isValidCuid(data.messageId)) return;
+      if (!data || typeof data !== 'object' || !data.messageId || !isValidCuid(data.messageId)) return;
       try {
         const message = await prisma.guildChannelMessage.findUnique({ where: { id: data.messageId } });
         if (!message) {
@@ -519,7 +554,7 @@ export const createSocketServer = (httpServer: HttpServer) => {
 
     // Handle DM deletion (owned or admin)
     socket.on('dm:delete-message', async (data: { messageId: string }) => {
-      if (!data?.messageId || !isValidCuid(data.messageId)) return;
+      if (!data || typeof data !== 'object' || !data.messageId || !isValidCuid(data.messageId)) return;
       try {
         const message = await prisma.directMessage.findUnique({ where: { id: data.messageId } });
         if (!message) {

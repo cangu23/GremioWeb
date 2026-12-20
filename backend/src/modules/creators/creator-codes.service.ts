@@ -88,8 +88,12 @@ export async function getOrCreateCreatorCode(userId: string, desiredCode?: strin
     'VTUBER',
     'STREAMER',
     'MAID',
+    'ARTIST',
+    'CLIPPER',
+    'PARTNER',
     'STAFF',
     'MODERATOR',
+    'MOD',
     'ADMIN',
     'OWNER',
   ]);
@@ -193,30 +197,34 @@ export async function requestPayout(userId: string, amount: number, paypalEmail:
   const creatorCode = await prisma.creatorCode.findUnique({ where: { userId } });
   if (!creatorCode) throw new AppError('No tienes un código de creador activo', 404);
 
-  if (amount < MIN_PAYOUT_AMOUNT) {
+  if (!Number.isFinite(amount)) {
+    throw new AppError('Monto de retiro inválido', 400);
+  }
+  const cleanAmount = Math.round(amount * 100) / 100;
+
+  if (cleanAmount < MIN_PAYOUT_AMOUNT) {
     throw new AppError(`El monto mínimo de retiro es de $${MIN_PAYOUT_AMOUNT} USD`, 400);
   }
 
-  if (amount > creatorCode.balance) {
-    throw new AppError(`Saldo insuficiente. Tu saldo disponible es de $${creatorCode.balance.toFixed(2)} USD`, 400);
-  }
-
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(paypalEmail)) {
+  if (typeof paypalEmail !== 'string' || !emailRegex.test(paypalEmail.trim())) {
     throw new AppError('Ingresa un correo de PayPal válido', 400);
   }
 
   return prisma.$transaction(async (tx) => {
-    await tx.creatorCode.update({
-      where: { id: creatorCode.id },
-      data: { balance: { decrement: amount } },
+    const debited = await tx.creatorCode.updateMany({
+      where: { id: creatorCode.id, balance: { gte: cleanAmount } },
+      data: { balance: { decrement: cleanAmount } },
     });
+    if (debited.count === 0) {
+      throw new AppError(`Saldo insuficiente. Tu saldo disponible es de $${creatorCode.balance.toFixed(2)} USD`, 400);
+    }
 
     const payout = await tx.creatorPayout.create({
       data: {
         creatorCodeId: creatorCode.id,
         userId,
-        amount,
+        amount: cleanAmount,
         paypalEmail: paypalEmail.trim().toLowerCase(),
         status: 'PENDING',
       },
@@ -287,41 +295,53 @@ export async function processPayoutAdmin(
   action: 'PAID' | 'REJECTED',
   adminNotes?: string
 ) {
-  const payout = await prisma.creatorPayout.findUnique({
-    where: { id: payoutId },
-    include: { creatorCode: true },
-  });
-
-  if (!payout) throw new AppError('Solicitud de retiro no encontrada', 404);
-  if (payout.status !== 'PENDING') {
-    throw new AppError(`Este retiro ya fue procesado con estado: ${payout.status}`, 400);
+  if (action !== 'PAID' && action !== 'REJECTED') {
+    throw new AppError('Acción inválida. Debe ser PAID o REJECTED.', 400);
   }
 
-  if (action === 'PAID') {
-    return prisma.creatorPayout.update({
+  return prisma.$transaction(async (tx) => {
+    const payout = await tx.creatorPayout.findUnique({
       where: { id: payoutId },
+    });
+
+    if (!payout) throw new AppError('Solicitud de retiro no encontrada', 404);
+    if (payout.status !== 'PENDING') {
+      throw new AppError(`Este retiro ya fue procesado con estado: ${payout.status}`, 409);
+    }
+
+    if (action === 'PAID') {
+      const claimed = await tx.creatorPayout.updateMany({
+        where: { id: payoutId, status: 'PENDING' },
+        data: {
+          status: 'PAID',
+          paidAt: new Date(),
+          adminNotes: adminNotes || 'Pago procesado exitosamente por administración',
+        },
+      });
+      if (claimed.count === 0) {
+        throw new AppError('Este retiro ya fue procesado', 409);
+      }
+      return tx.creatorPayout.findUnique({ where: { id: payoutId } });
+    }
+
+    const claimed = await tx.creatorPayout.updateMany({
+      where: { id: payoutId, status: 'PENDING' },
       data: {
-        status: 'PAID',
-        paidAt: new Date(),
-        adminNotes: adminNotes || 'Pago procesado exitosamente por administración',
+        status: 'REJECTED',
+        adminNotes: adminNotes || 'Retiro rechazado por administración',
       },
     });
-  } else {
-    // Si se rechaza, devolvemos el saldo a la creadora
-    return prisma.$transaction([
-      prisma.creatorCode.update({
-        where: { id: payout.creatorCodeId },
-        data: { balance: { increment: payout.amount } },
-      }),
-      prisma.creatorPayout.update({
-        where: { id: payoutId },
-        data: {
-          status: 'REJECTED',
-          adminNotes: adminNotes || 'Retiro rechazado por administración',
-        },
-      }),
-    ]);
-  }
+    if (claimed.count === 0) {
+      throw new AppError('Este retiro ya fue procesado', 409);
+    }
+
+    await tx.creatorCode.update({
+      where: { id: payout.creatorCodeId },
+      data: { balance: { increment: payout.amount } },
+    });
+
+    return tx.creatorPayout.findUnique({ where: { id: payoutId } });
+  });
 }
 
 /**

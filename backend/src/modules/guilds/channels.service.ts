@@ -44,11 +44,15 @@ export const updateChannel = async (channelId: string, data: { name?: string }, 
     throw new AppError('No tienes permiso para editar canales.', 403);
   }
 
-  if (data.name) {
-    data.name = data.name.toLowerCase().replace(/\s+/g, '-');
+  const raw = data as Record<string, unknown>;
+  const safeData: Record<string, unknown> = {};
+  if (typeof raw.name === 'string' && raw.name.trim()) {
+    safeData.name = raw.name.trim().toLowerCase().replace(/\s+/g, '-');
   }
+  if (raw.description !== undefined) safeData.description = raw.description;
+  if (typeof raw.position === 'number' && Number.isFinite(raw.position)) safeData.position = raw.position;
 
-  return ChannelsRepository.updateChannel(channelId, data);
+  return ChannelsRepository.updateChannel(channelId, safeData);
 };
 
 export const deleteChannel = async (channelId: string, userId: string) => {

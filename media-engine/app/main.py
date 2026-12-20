@@ -2,7 +2,6 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import optimize as optimize_router
@@ -41,15 +40,6 @@ app = FastAPI(
     lifespan=lifespan,
     docs_url="/docs" if settings.DEBUG else None,
     redoc_url="/redoc" if settings.DEBUG else None,
-)
-
-# CORS — allow the Express backend to call this service
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # Internal service, auth uses X-Internal-Token header
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
 )
 
 # ── Routers ──────────────────────────────────────────────

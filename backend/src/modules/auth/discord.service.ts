@@ -51,6 +51,7 @@ export const fetchDiscordUser = async (accessToken: string) => {
     id: string;
     username: string;
     email?: string;
+    verified?: boolean;
     avatar?: string;
     discriminator?: string;
     global_name?: string;
@@ -62,7 +63,8 @@ export const fetchDiscordUser = async (accessToken: string) => {
     // the display name is the friendly one we prefer for the account username.
     username: user.username,
     displayName: user.global_name,
-    email: user.email || `${user.id}@discord.local`,
+    email: user.email ? user.email.trim().toLowerCase() : `${user.id}@discord.local`,
+    verified: Boolean(user.verified),
     avatarUrl: user.avatar
       ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png`
       : '',
@@ -111,6 +113,9 @@ export const authenticateWithDiscord = async (
 
   // 2. Fetch Discord user info
   const discordUser = await fetchDiscordUser(tokenData.access_token);
+  if (!discordUser.verified || !discordUser.email || discordUser.email.endsWith('@discord.local')) {
+    throw new AppError('Tu cuenta de Discord debe tener un correo electrónico verificado para iniciar sesión.', 403);
+  }
 
   // 3. Check if user already exists with this email
   const existingUser = await prisma.user.findUnique({

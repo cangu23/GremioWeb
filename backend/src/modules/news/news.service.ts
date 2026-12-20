@@ -39,8 +39,8 @@ export const getAllNews = async (options: {
   limit?: number;
   isPublishedOnly?: boolean;
 }) => {
-  const page = options.page || 1;
-  const limit = options.limit || 12;
+  const page = Math.max(1, options.page || 1);
+  const limit = Math.min(50, Math.max(1, options.limit || 12));
   const skip = (page - 1) * limit;
 
   const where: any = {};
@@ -56,9 +56,9 @@ export const getAllNews = async (options: {
   if (options.search && options.search.trim()) {
     const q = options.search.trim();
     where.OR = [
-      { title: { contains: q } },
-      { summary: { contains: q } },
-      { content: { contains: q } },
+      { title: { contains: q, mode: 'insensitive' as any } },
+      { summary: { contains: q, mode: 'insensitive' as any } },
+      { content: { contains: q, mode: 'insensitive' as any } },
     ];
   }
 
@@ -136,7 +136,7 @@ export const getPinnedArticle = async () => {
   return article;
 };
 
-export const getNewsBySlug = async (slugOrId: string) => {
+export const getNewsBySlug = async (slugOrId: string, isPublishedOnly = false) => {
   const article = await prisma.newsArticle.findFirst({
     where: {
       OR: [
@@ -157,7 +157,7 @@ export const getNewsBySlug = async (slugOrId: string) => {
     },
   });
 
-  if (!article) {
+  if (!article || (isPublishedOnly && !article.isPublished)) {
     throw new AppError('Artículo de noticias no encontrado', 404);
   }
 
@@ -274,16 +274,6 @@ export const deleteNews = async (id: string) => {
 };
 
 export const seedDefaultNewsIfEmpty = async (authorId: string) => {
-  // Clear any previous sample/placeholder articles
-  await prisma.newsArticle.deleteMany({
-    where: {
-      OR: [
-        { coverImage: { contains: 'unsplash' } },
-        { title: { contains: 'Llegó la actualización' } },
-      ],
-    },
-  }).catch(() => {});
-
   const count = await prisma.newsArticle.count();
   if (count > 0) return;
 

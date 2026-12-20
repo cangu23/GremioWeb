@@ -5,7 +5,9 @@ import env from '../../config/env';
 import * as UserRepository from '../../modules/users/user.repository';
 
 interface JwtPayload {
-  userId: string;
+  userId?: string;
+  purpose?: string;
+  client?: string;
 }
 
 // ─── Cache en memoria con TTL (30s) para evitar tormentas de queries en DB ───
@@ -56,6 +58,9 @@ export const authenticate = async (
 
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as JwtPayload;
+    if (!decoded.userId || decoded.purpose || decoded.client) {
+      throw new AppError('Invalid or scoped token.', 401);
+    }
 
     const user = await getCachedUser(decoded.userId);
     if (!user) {
@@ -92,9 +97,11 @@ export const authenticateOptional = async (
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.split(' ')[1];
       const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as JwtPayload;
-      const user = await getCachedUser(decoded.userId);
-      if (user && user.status === 'ACTIVE') {
-        req.user = user;
+      if (decoded.userId && !decoded.purpose && !decoded.client) {
+        const user = await getCachedUser(decoded.userId);
+        if (user && user.status === 'ACTIVE') {
+          req.user = user;
+        }
       }
     }
   } catch {

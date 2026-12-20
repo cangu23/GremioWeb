@@ -29,7 +29,7 @@ export const getStatus = async (userId: string) => {
   const now = new Date();
   const todayStr = now.toISOString().split('T')[0];
   const yesterday = new Date(now);
-  yesterday.setDate(yesterday.getDate() - 1);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
   const yesterdayStr = yesterday.toISOString().split('T')[0];
 
   let canClaim = true;
@@ -39,7 +39,7 @@ export const getStatus = async (userId: string) => {
   let monthlyPardonUsed = false;
 
   const twoDaysAgo = new Date(now);
-  twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
+  twoDaysAgo.setUTCDate(twoDaysAgo.getUTCDate() - 2);
   const twoDaysAgoStr = twoDaysAgo.toISOString().split('T')[0];
 
   if (lastClaim) {

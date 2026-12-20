@@ -1,8 +1,8 @@
 import AppError from '../../errors/AppError';
 import * as PostsRepository from './posts.repository';
 import * as NotificationsService from '../notifications/notifications.service';
-import { CreatePostPayload, CreateCommentPayload, hasExactRole, canModerateContent, attachVerified } from '@gremio-estelar/shared';
-import { getEffectivePlan, planMeetsOrExceeds } from '../subscriptions/platform-subscriptions.service';
+import { CreatePostPayload, CreateCommentPayload, hasExactRole, canModerateContent, attachVerified, canUseAvatarGif, isAnimatedImageUrl } from '@gremio-estelar/shared';
+import { getEffectivePlan, planMeetsOrExceeds, PLATFORM_PLANS } from '../subscriptions/platform-subscriptions.service';
 import * as UserRepository from '../users/user.repository';
 import * as SocialRepository from '../social/social.repository';
 import * as AdminRepository from '../admin/admin.repository';
@@ -11,6 +11,7 @@ import { addStardust } from '../ecosystem/stardust.service';
 import { ioContext } from '../../websocket/socket.server';
 import prisma from '../../database/prisma';
 import { sanitizeString } from '../../middleware/sanitize';
+import { isValidImageUrl } from '../../utils/sanitize';
 
 // ========== POSTS ==========
 
@@ -39,12 +40,79 @@ const canEarnDailySocialStardust = async (
   return count < maxPerDay;
 };
 
+const attachReactionsSummary = async <T extends { id: string }>(
+  formattedPosts: T[],
+  currentUserId?: string
+): Promise<Array<T & { reactionsSummary?: { reactions: Array<{ emoji: string; count: number }>; myReactions: string[] } }>> => {
+  if (!prisma?.postReaction?.groupBy || formattedPosts.length === 0) return formattedPosts;
+  try {
+    const postIds = formattedPosts.map((p) => p.id);
+    const grouped = await prisma.postReaction.groupBy({
+      by: ['postId', 'emoji'],
+      where: { postId: { in: postIds } },
+      _count: { _all: true },
+    });
+    const byPost = new Map<string, Array<{ emoji: string; count: number }>>();
+    for (const row of grouped as Array<{ postId: string; emoji: string; _count: { _all: number } }>) {
+      const list = byPost.get(row.postId) || [];
+      list.push({ emoji: row.emoji, count: row._count._all });
+      byPost.set(row.postId, list);
+    }
+    const mineByPost = new Map<string, string[]>();
+    if (currentUserId && prisma.postReaction.findMany) {
+      const mine = await prisma.postReaction.findMany({
+        where: { postId: { in: postIds }, userId: currentUserId },
+        select: { postId: true, emoji: true },
+      });
+      for (const row of mine) {
+        const list = mineByPost.get(row.postId) || [];
+        list.push(row.emoji);
+        mineByPost.set(row.postId, list);
+      }
+    }
+    return formattedPosts.map((p) => ({
+      ...p,
+      reactionsSummary: {
+        reactions: byPost.get(p.id) || [],
+        myReactions: mineByPost.get(p.id) || [],
+      },
+    }));
+  } catch {
+    return formattedPosts;
+  }
+};
+
 export const createPost = async (payload: CreatePostPayload, userId: string, mentionedUserIds?: string[]) => {
   const cleanContent = sanitizeString(payload.content || '');
+  const cleanMediaUrl = payload.mediaUrl?.trim() || undefined;
+  const poster = await UserRepository.findById(userId);
+
+  if (cleanMediaUrl) {
+    if (!isValidImageUrl(cleanMediaUrl)) {
+      throw new AppError('URL de imagen inválida.', 400);
+    }
+    if (isAnimatedImageUrl(cleanMediaUrl) && !canUseAvatarGif(poster?.plan, poster?.role)) {
+      throw new AppError('Los GIFs en publicaciones y comentarios requieren Plan Astro o superior.', 403);
+    }
+    if (prisma?.post?.count) {
+      const maxPerDay = PLATFORM_PLANS[getEffectivePlan(poster?.plan, poster?.role)]?.maxImagesPerDay ?? 20;
+      const usedToday = await prisma.post.count({
+        where: {
+          userId,
+          mediaUrl: { not: null },
+          createdAt: { gte: getTodayStartUTC() },
+        },
+      });
+      if (usedToday >= maxPerDay) {
+        throw new AppError(`Has alcanzado tu límite diario de ${maxPerDay} publicaciones con imagen.`, 429);
+      }
+    }
+  }
+
   const post = await PostsRepository.createPost({
     content: cleanContent,
-    mediaUrl: payload.mediaUrl,
-    isPinned: payload.isPinned,
+    mediaUrl: cleanMediaUrl,
+    isPinned: false,
     pollData: payload.pollData,
     userId,
   });
@@ -65,12 +133,11 @@ export const createPost = async (payload: CreatePostPayload, userId: string, men
     }
   }
 
-  // Process mentions & notify
-  const poster = await UserRepository.findById(userId);
-  if (mentionedUserIds && poster) {
-    for (const mentionedId of mentionedUserIds) {
-      await PostsRepository.createMention(post.id, mentionedId);
-      // Only notify if mentioning someone else
+  // Process mentions & notify (deduped & capped at 10)
+  const uniqueMentions = Array.from(new Set(mentionedUserIds || [])).slice(0, 10);
+  if (uniqueMentions.length > 0 && poster) {
+    for (const mentionedId of uniqueMentions) {
+      await PostsRepository.createMention(post.id, mentionedId).catch(() => {});
       if (mentionedId !== userId) {
         await NotificationsService.notifyMention(poster.username, post.id, mentionedId).catch(() => {});
       }
@@ -118,13 +185,14 @@ export const getFeed = async (currentUserId?: string, page = 1, limit = 20) => {
     likedPostIds = new Set(likes.map(l => l.postId!).filter(Boolean));
   }
 
-  return posts.map((p) => {
+  const formattedList = posts.map((p) => {
     const formatted = formatPost(p);
     if (currentUserId) {
       formatted.isLikedByMe = likedPostIds.has(p.id);
     }
     return formatted;
   });
+  return attachReactionsSummary(formattedList, currentUserId);
 };
 
 /**
@@ -133,10 +201,10 @@ export const getFeed = async (currentUserId?: string, page = 1, limit = 20) => {
 export const getAlgorithmicFeed = async (currentUserId?: string, page = 1, limit = 20) => {
   const safePage = Math.max(1, page);
   const safeLimit = Math.max(1, Math.min(limit, 50));
-  const candidateSkip = (safePage - 1) * safeLimit;
-  const candidateTake = safePage === 1 ? Math.max(safeLimit * 3, 60) : Math.max(safeLimit * 2, 40);
+  const startIdx = (safePage - 1) * safeLimit;
+  const candidateTake = Math.min(200, Math.max(safePage * safeLimit + 40, 80));
 
-  const candidates = await PostsRepository.findRecentPostsForAlgorithmicFeed(candidateTake, candidateSkip);
+  const candidates = await PostsRepository.findRecentPostsForAlgorithmicFeed(candidateTake, 0);
   if (candidates.length === 0) return [];
 
   // Get set of followed creator IDs if user is logged in
@@ -180,8 +248,8 @@ export const getAlgorithmicFeed = async (currentUserId?: string, page = 1, limit
   // Sort candidates by algorithmic score descending
   scoredPosts.sort((a, b) => b.score - a.score);
 
-  // Paginate from ranked candidate window
-  const paginated = scoredPosts.slice(0, safeLimit).map(sp => sp.post);
+  // Paginate from ranked candidate window without cross-page duplicates
+  const paginated = scoredPosts.slice(startIdx, startIdx + safeLimit).map(sp => sp.post);
 
   // Check liked status for current user
   let likedPostIds = new Set<string>();
@@ -194,13 +262,14 @@ export const getAlgorithmicFeed = async (currentUserId?: string, page = 1, limit
     likedPostIds = new Set(likes.map(l => l.postId!).filter(Boolean));
   }
 
-  return paginated.map((p) => {
+  const formattedAlgo = paginated.map((p) => {
     const formatted = formatPost(p);
     if (currentUserId) {
       formatted.isLikedByMe = likedPostIds.has(p.id);
     }
     return formatted;
   });
+  return attachReactionsSummary(formattedAlgo, currentUserId);
 };
 
 /**
@@ -257,13 +326,14 @@ export const getTrendingFeed = async (currentUserId?: string, page = 1, limit = 
     likedPostIds = new Set(likes.map(l => l.postId!).filter(Boolean));
   }
 
-  return paginated.map((p) => {
+  const formattedTrending = paginated.map((p) => {
     const formatted = formatPost(p);
     if (currentUserId) {
       formatted.isLikedByMe = likedPostIds.has(p.id);
     }
     return formatted;
   });
+  return attachReactionsSummary(formattedTrending, currentUserId);
 };
 
 /**
@@ -284,13 +354,14 @@ export const getMediaFeed = async (currentUserId?: string, page = 1, limit = 20)
     likedPostIds = new Set(likes.map(l => l.postId!).filter(Boolean));
   }
 
-  return posts.map((p) => {
+  const formattedMedia = posts.map((p) => {
     const formatted = formatPost(p);
     if (currentUserId) {
       formatted.isLikedByMe = likedPostIds.has(p.id);
     }
     return formatted;
   });
+  return attachReactionsSummary(formattedMedia, currentUserId);
 };
 
 export const getPersonalizedFeed = async (userId: string, page = 1, limit = 20) => {
@@ -313,26 +384,49 @@ export const getPersonalizedFeed = async (userId: string, page = 1, limit = 20) 
     likedPostIds = new Set(likes.map(l => l.postId!).filter(Boolean));
   }
 
-  return posts.map((p) => {
+  const formattedPersonalized = posts.map((p) => {
     const formatted = formatPost(p);
     formatted.isLikedByMe = likedPostIds.has(p.id);
     return formatted;
   });
+  return attachReactionsSummary(formattedPersonalized, userId);
 };
 
-export const updatePost = async (postId: string, payload: { content?: string; mediaUrl?: string }, userId: string) => {
+export const updatePost = async (postId: string, payload: { content?: string; mediaUrl?: string | null }, userId: string) => {
   const post = await PostsRepository.findPostById(postId);
   if (!post) throw new AppError('Publicación no encontrada', 404);
   if (post.userId !== userId) throw new AppError('No tienes permiso para editar esta publicación', 403);
 
-  const updateData: { content?: string; mediaUrl?: string } = {};
-  if (payload.content !== undefined) updateData.content = payload.content;
-  if (payload.mediaUrl !== undefined) updateData.mediaUrl = payload.mediaUrl;
+  const updateData: { content?: string; mediaUrl?: string | null } = {};
+  if (payload.content !== undefined) {
+    const cleanContent = sanitizeString(payload.content || '');
+    if (cleanContent.length > 2000) {
+      throw new AppError('La publicación es demasiado larga (máx 2000 caracteres)', 400);
+    }
+    updateData.content = cleanContent;
+  }
+  if (payload.mediaUrl !== undefined) {
+    const trimmed = payload.mediaUrl ? payload.mediaUrl.trim() : '';
+    if (trimmed) {
+      if (!isValidImageUrl(trimmed)) {
+        throw new AppError('URL de imagen inválida.', 400);
+      }
+      if (isAnimatedImageUrl(trimmed) && trimmed !== post.mediaUrl) {
+        const poster = await UserRepository.findById(userId);
+        if (!canUseAvatarGif(poster?.plan, poster?.role)) {
+          throw new AppError('Los GIFs en publicaciones y comentarios requieren Plan Astro o superior.', 403);
+        }
+      }
+      updateData.mediaUrl = trimmed;
+    } else {
+      updateData.mediaUrl = null;
+    }
+  }
 
   const updated = await PostsRepository.updatePost(postId, updateData);
-  if (payload.content !== undefined) {
+  if (updateData.content !== undefined) {
     const hashtagRegex = /#([\p{L}\p{N}_]+)/gu;
-    const extracted = payload.content ? payload.content.match(hashtagRegex) || [] : [];
+    const extracted = updateData.content ? updateData.content.match(hashtagRegex) || [] : [];
     await PostsRepository.replacePostHashtags(postId, extracted);
     const refreshed = await PostsRepository.findPostById(postId);
     if (refreshed) return formatPost(refreshed);
@@ -353,25 +447,33 @@ export const getUserPosts = async (targetUserId: string, currentUserId?: string,
     likedPostIds = new Set(likes.map(l => l.postId!).filter(Boolean));
   }
 
-  return posts.map((p) => {
+  const formattedUserPosts = posts.map((p) => {
     const formatted = formatPost(p);
     if (currentUserId) {
       formatted.isLikedByMe = likedPostIds.has(p.id);
     }
     return formatted;
   });
+  return attachReactionsSummary(formattedUserPosts, currentUserId);
 };
 
 export const getPostById = async (id: string, currentUserId?: string) => {
   const post = await PostsRepository.findPostById(id);
   if (!post) throw new AppError('Publicación no encontrada', 404);
+  if ((post as any).isHidden) {
+    const viewer = currentUserId ? await UserRepository.findById(currentUserId) : null;
+    if (!viewer || !canModerateContent(viewer.role)) {
+      throw new AppError('Publicación no encontrada', 404);
+    }
+  }
 
   const formatted = formatPost(post);
   if (currentUserId) {
     const like = await PostsRepository.findPostLike(currentUserId, id);
     formatted.isLikedByMe = !!like;
   }
-  return formatted;
+  const [withReactions] = await attachReactionsSummary([formatted], currentUserId);
+  return withReactions;
 };
 
 export const deletePost = async (postId: string, userId: string, moderationNote?: string) => {
@@ -574,19 +676,29 @@ export const createComment = async (postId: string, payload: CreateCommentPayloa
   const post = await PostsRepository.findPostById(postId);
   if (!post) throw new AppError('Publicación no encontrada', 404);
 
+  const cleanContent = sanitizeString(payload.content || '');
+  const cleanMediaUrl = payload.mediaUrl?.trim() || undefined;
+  const commenter = await UserRepository.findById(userId);
+
+  if (cleanMediaUrl) {
+    if (!isValidImageUrl(cleanMediaUrl)) {
+      throw new AppError('URL de imagen inválida.', 400);
+    }
+    if (isAnimatedImageUrl(cleanMediaUrl) && !canUseAvatarGif(commenter?.plan, commenter?.role)) {
+      throw new AppError('Los GIFs en publicaciones y comentarios requieren Plan Astro o superior.', 403);
+    }
+  }
+
   const comment = await PostsRepository.createComment({
-    content: payload.content,
-    mediaUrl: payload.mediaUrl,
+    content: cleanContent,
+    mediaUrl: cleanMediaUrl,
     postId,
     userId,
   });
 
   // Notify post owner
-  if (post.userId !== userId) {
-    const commenter = await UserRepository.findById(userId);
-    if (commenter) {
-      await NotificationsService.notifyComment(commenter.username, postId, post.userId).catch(() => {});
-    }
+  if (post.userId !== userId && commenter) {
+    await NotificationsService.notifyComment(commenter.username, postId, post.userId).catch(() => {});
   }
 
   // Gamification: Track missions & award stardust (con tope diario anti-farm)
@@ -597,11 +709,10 @@ export const createComment = async (postId: string, payload: CreateCommentPayloa
     })
     .catch(() => {});
 
-  // Process mentions & notify
-  const commenter = await UserRepository.findById(userId);
-  if (mentionedUserIds && commenter) {
-    for (const mentionedId of mentionedUserIds) {
-      // Only notify if mentioning someone else
+  // Process mentions & notify (deduped & capped at 10)
+  const uniqueMentions = Array.from(new Set(mentionedUserIds || [])).slice(0, 10);
+  if (uniqueMentions.length > 0 && commenter) {
+    for (const mentionedId of uniqueMentions) {
       if (mentionedId !== userId) {
         await NotificationsService.notifyMention(commenter.username, postId, mentionedId).catch(() => {});
       }
@@ -736,13 +847,14 @@ export const getPostsByHashtag = async (hashtag: string, currentUserId?: string,
     likedPostIds = new Set(likes.map(l => l.postId!).filter(Boolean));
   }
 
-  return posts.map(p => {
+  const formattedHashtagPosts = posts.map(p => {
     const formatted = formatPost(p);
     if (currentUserId) {
       formatted.isLikedByMe = likedPostIds.has(p.id);
     }
     return formatted;
   });
+  return attachReactionsSummary(formattedHashtagPosts, currentUserId);
 };
 
 // ========== REPORTS ==========

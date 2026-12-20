@@ -2,17 +2,8 @@ import crypto from 'crypto';
 import { prisma } from '../../database/index';
 import { addStardust } from '../ecosystem/stardust.service';
 import { trackMissionProgress } from '../ecosystem/missions.service';
-import { isStaffRole } from '@gremio-estelar/shared';
-
-// Whitelist de testers y administradores autorizados para pruebas
-const WHITELISTED_USERS = [
-  'hoshi',
-  'hoshi hoshi',
-  'hoshihoshi',
-  'gremioestelar',
-  'ryu',
-  'guren',
-];
+import { isStaffRole, isAdminRole } from '@gremio-estelar/shared';
+import env from '../../config/env';
 
 const DISPOSABLE_EMAIL_DOMAINS = new Set([
   'mailinator.com',
@@ -34,7 +25,7 @@ const DISPOSABLE_EMAIL_DOMAINS = new Set([
 
 export const hashIp = (ip?: string): string | null => {
   if (!ip || ip.trim() === '') return null;
-  const salt = process.env.JWT_SECRET || 'gremio_estelar_referral_salt_2026';
+  const salt = process.env.REFERRAL_IP_SALT || env.JWT_ACCESS_SECRET;
   return crypto.createHmac('sha256', salt).update(ip.trim()).digest('hex');
 };
 
@@ -44,22 +35,8 @@ export const isWhitelistedUser = (user?: {
   displayName?: string | null;
   role?: string | null;
 } | null): boolean => {
-  if (!user) return false;
-  if (user.role && (isStaffRole(user.role) || ['ADMIN', 'OWNER'].includes(user.role.toUpperCase()))) {
-    return true;
-  }
-  const uName = (user.username || '').toLowerCase().trim();
-  const dName = (user.displayName || '').toLowerCase().trim();
-  const uClean = uName.replace(/[\s_-]+/g, '');
-  const dClean = dName.replace(/[\s_-]+/g, '');
-
-  for (const item of WHITELISTED_USERS) {
-    const itemClean = item.toLowerCase().replace(/[\s_-]+/g, '');
-    if (uClean === itemClean || dClean === itemClean || uName.includes(item) || dName.includes(item)) {
-      return true;
-    }
-  }
-  return false;
+  if (!user || !user.role) return false;
+  return isStaffRole(user.role) || isAdminRole(user.role);
 };
 
 export const isDisposableEmail = (email?: string | null): boolean => {
@@ -112,7 +89,7 @@ export const processReferral = async (
     if (!newUser) return null;
 
     const ipHash = hashIp(clientIp);
-    const isWhitelisted = isWhitelistedUser(referrer) || isWhitelistedUser(newUser);
+    const isWhitelisted = isWhitelistedUser(referrer);
 
     let status = 'VALID';
 
@@ -127,7 +104,7 @@ export const processReferral = async (
         const duplicateIp = await prisma.referral.findFirst({
           where: {
             ipHash,
-            status: 'VALID',
+            status: { in: ['VALID', 'PENDING_INSCRIPTION'] },
           },
         });
         if (duplicateIp) {
@@ -230,16 +207,34 @@ export const validatePendingReferralOnInscription = async (userId: string) => {
     if (!referral) return null;
 
     if (referral.status === 'PENDING_INSCRIPTION') {
-      const updated = await prisma.referral.update({
-        where: { id: referral.id },
-        data: { status: 'VALID' },
-      });
-
-      if (!referral.stardustAwarded) {
-        await awardReferralRewards(referral.id, referral.referrer, referral.referredUser);
+      const whitelisted = isWhitelistedUser(referral.referrer);
+      if (!whitelisted && referral.ipHash) {
+        const duplicateIp = await prisma.referral.findFirst({
+          where: {
+            ipHash: referral.ipHash,
+            status: 'VALID',
+            id: { not: referral.id },
+          },
+        });
+        if (duplicateIp) {
+          return prisma.referral.update({
+            where: { id: referral.id },
+            data: { status: 'SUSPECT_MULTI_ACCOUNT' },
+          });
+        }
       }
 
-      return updated;
+      const claimed = await prisma.referral.updateMany({
+        where: { id: referral.id, status: 'PENDING_INSCRIPTION', stardustAwarded: false },
+        data: { status: 'VALID', stardustAwarded: true },
+      });
+      if (claimed.count === 0) {
+        return referral;
+      }
+
+      await awardReferralRewards(referral.id, referral.referrer, referral.referredUser);
+
+      return { ...referral, status: 'VALID', stardustAwarded: true };
     }
 
     return referral;

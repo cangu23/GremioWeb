@@ -5,6 +5,7 @@ import re
 import secrets
 import time
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Header
+from fastapi.concurrency import run_in_threadpool
 from typing import Optional
 
 from app.config import settings
@@ -39,8 +40,8 @@ def _require_internal_token(x_internal_token: str) -> None:
 async def optimize(
     image: UploadFile = File(...),
     folder: str = Form("general"),
-    max_width: int = Form(1200),
-    quality: int = Form(80),
+    max_width: int = Form(1200, ge=16, le=4096),
+    quality: int = Form(80, ge=1, le=100),
     keep_animation: bool = Form(True),
     crop: Optional[str] = Form(default=None),
     x_internal_token: str = Header(default=""),
@@ -64,16 +65,22 @@ async def optimize(
     if not ALLOWED_FOLDER_PATTERN.match(clean_folder):
         clean_folder = "general"
 
-    # Read the file
-    file_bytes = await image.read()
-    original_size = len(file_bytes)
+    # Read the file in chunks so oversized payloads cannot OOM the worker
+    max_bytes = 5 * 1024 * 1024
+    chunks: list[bytes] = []
+    original_size = 0
+    while True:
+        chunk = await image.read(64 * 1024)
+        if not chunk:
+            break
+        original_size += len(chunk)
+        if original_size > max_bytes:
+            raise HTTPException(status_code=413, detail="File exceeds 5MB limit")
+        chunks.append(chunk)
+    file_bytes = b"".join(chunks)
 
     if original_size == 0:
         raise HTTPException(status_code=400, detail="Empty file")
-
-    # Check file size limit (5MB)
-    if original_size > 5 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="File exceeds 5MB limit")
 
     # Validate MIME type (or infer from magic bytes when sent as octet-stream)
     allowed_mimes = ("image/jpeg", "image/png", "image/webp", "image/gif")
@@ -105,9 +112,10 @@ async def optimize(
         except (ValueError, TypeError):
             parsed_crop = None
 
-    # Process the image
+    # Process the image off the event loop (CPU-bound Pillow work)
     try:
-        result = process_image(
+        result = await run_in_threadpool(
+            process_image,
             file_bytes,
             max_width=max_width,
             quality=quality,
@@ -115,10 +123,10 @@ async def optimize(
             crop=parsed_crop,
         )
     except Exception as e:
-        logger.error(f"Image processing failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Processing error: {str(e)}")
+        logger.error(f"Image processing failed: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Image processing error")
 
-    # Upload to R2
+    # Upload to R2 off the event loop (blocking boto3 call)
     buffer = result["buffer"]
     animated = result["animated"]
     fmt = result["format"]
@@ -126,13 +134,18 @@ async def optimize(
     content_type = "image/webp"
 
     try:
-        storage_result = upload(buffer, clean_folder, content_type)
+        storage_result = await run_in_threadpool(upload, buffer, clean_folder, content_type)
     except RuntimeError as e:
-        logger.warning(f"R2 upload failed (fallback considered): {e}")
-        raise HTTPException(status_code=502, detail=f"Storage error: {str(e)}")
+        logger.warning(f"R2 upload failed (fallback considered): {e}", exc_info=True)
+        raise HTTPException(status_code=502, detail="Storage upload failed")
     except Exception as e:
-        logger.error(f"R2 upload error: {e}")
-        raise HTTPException(status_code=502, detail=f"Storage error: {str(e)}")
+        logger.error(f"R2 upload error: {e}", exc_info=True)
+        raise HTTPException(status_code=502, detail="Storage upload failed")
+
+    # Tag animated WebP URLs so downstream plan gates and cropper detect animation
+    if animated and "animated=" not in storage_result:
+        sep = "&" if "?" in storage_result else "?"
+        storage_result = f"{storage_result}{sep}animated=true"
 
     elapsed = round((time.time() - start) * 1000, 1)
 

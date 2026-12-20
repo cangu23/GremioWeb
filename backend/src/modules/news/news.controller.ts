@@ -8,26 +8,15 @@ export const getAll = async (req: Request, res: Response, next: NextFunction) =>
     const { category, search, page, limit } = req.query;
     const isPublishedOnly = !canModerateContent(req.user?.role);
 
+    const parsedPage = page ? parseInt(page as string, 10) : 1;
+    const parsedLimit = limit ? parseInt(limit as string, 10) : 12;
     const result = await NewsService.getAllNews({
       category: category as string,
       search: search as string,
-      page: page ? parseInt(page as string, 10) : 1,
-      limit: limit ? parseInt(limit as string, 10) : 12,
+      page: Number.isFinite(parsedPage) ? Math.max(1, parsedPage) : 1,
+      limit: Number.isFinite(parsedLimit) ? Math.min(50, Math.max(1, parsedLimit)) : 12,
       isPublishedOnly,
     });
-
-    // Auto-seed sample news if empty and user is logged in
-    if (result.articles.length === 0 && req.user?.id) {
-      await NewsService.seedDefaultNewsIfEmpty(req.user.id);
-      const recheck = await NewsService.getAllNews({
-        category: category as string,
-        search: search as string,
-        page: page ? parseInt(page as string, 10) : 1,
-        limit: limit ? parseInt(limit as string, 10) : 12,
-        isPublishedOnly,
-      });
-      return res.json(recheck);
-    }
 
     return res.json(result);
   } catch (error) {
@@ -47,7 +36,8 @@ export const getPinned = async (req: Request, res: Response, next: NextFunction)
 export const getBySlug = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const slug = req.params.slug as string;
-    const article = await NewsService.getNewsBySlug(slug);
+    const isPublishedOnly = !canModerateContent(req.user?.role);
+    const article = await NewsService.getNewsBySlug(slug, isPublishedOnly);
     return res.json(article);
   } catch (error) {
     next(error);

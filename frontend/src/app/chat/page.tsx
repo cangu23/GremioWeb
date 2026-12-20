@@ -420,6 +420,7 @@ function MessengerContent() {
     sock.on(DM_EVENTS.READ_RECEIPT, handleReadReceipt);
     sock.on(DM_EVENTS.REACTION, handleReaction);
     sock.on('chat:error', handleChatError);
+    sock.on('dm:error', handleChatError);
 
     return () => {
       clearInterval(interval);
@@ -432,6 +433,7 @@ function MessengerContent() {
       sock.off(DM_EVENTS.READ_RECEIPT, handleReadReceipt);
       sock.off(DM_EVENTS.REACTION, handleReaction);
       sock.off('chat:error', handleChatError);
+      sock.off('dm:error', handleChatError);
     };
   }, [currentUser, isLoading, router, activeUserId, showToast]);
 
@@ -1924,7 +1926,9 @@ function MessengerContent() {
                       if (res.url) {
                         socket.emit(DM_EVENTS.MESSAGE, { receiverId: activeUserId, content: res.url });
                       }
-                    } catch {} finally {
+                    } catch (err: any) {
+                      showToast(err?.message || 'Error al subir la imagen', 'error');
+                    } finally {
                       setUploadingImage(false);
                       e.target.value = '';
                     }

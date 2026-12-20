@@ -115,7 +115,7 @@ export const findMediaPosts = (page = 1, limit = 20) => {
 export const findPostsByUser = (userId: string, page = 1, limit = 20) => {
   const skip = (page - 1) * limit;
   return prisma.post.findMany({
-    where: { userId },
+    where: { userId, isHidden: false },
     orderBy: [{ isPinned: 'desc' }, { createdAt: 'desc' }],
     skip,
     take: limit,
@@ -143,7 +143,7 @@ export const findPostsByHashtag = (hashtagName: string, page = 1, limit = 20) =>
 export const findPostsByUsers = (userIds: string[], page = 1, limit = 20) => {
   const skip = (page - 1) * limit;
   return prisma.post.findMany({
-    where: { userId: { in: userIds } },
+    where: { userId: { in: userIds }, isHidden: false },
     orderBy: { createdAt: 'desc' },
     skip,
     take: limit,
@@ -201,7 +201,7 @@ export const createComment = (data: {
 
 export const findCommentsByPost = (postId: string) => {
   return prisma.comment.findMany({
-    where: { postId },
+    where: { postId, isHidden: false },
     orderBy: { createdAt: 'asc' },
     include: {
       user: { select: userSelect },
@@ -388,20 +388,21 @@ export const sendDirectMessage = (data: {
   });
 };
 
-export const findConversation = (user1Id: string, user2Id: string, limit = 50) => {
-  return prisma.directMessage.findMany({
+export const findConversation = async (user1Id: string, user2Id: string, limit = 50) => {
+  const rows = await prisma.directMessage.findMany({
     where: {
       OR: [
         { senderId: user1Id, receiverId: user2Id },
         { senderId: user2Id, receiverId: user1Id },
       ],
     },
-    orderBy: { createdAt: 'asc' },
+    orderBy: { createdAt: 'desc' },
     take: limit,
     include: {
       sender: { select: chatUserSelect },
     },
   });
+  return rows.reverse();
 };
 
 export const findUserConversations = async (userId: string) => {

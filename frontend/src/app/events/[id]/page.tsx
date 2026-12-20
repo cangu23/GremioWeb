@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic';
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { useToast } from '@/lib/ToastContext';
 import ClientOnly from '@/lib/ClientOnly';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -41,6 +42,7 @@ function EventDetailContent() {
   const params = useParams<{ id: string }>();
   const id = params?.id ?? '';
   const { user } = useAuth();
+  const { showToast } = useToast();
   const router = useRouter();
   const [event, setEvent] = useState<EventDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -71,7 +73,7 @@ function EventDetailContent() {
       }
       await fetchEvent();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Error');
+      showToast(err instanceof Error ? err.message : 'Error al actualizar inscripción', 'error');
     } finally {
       setActionLoading(false);
     }
@@ -84,7 +86,7 @@ function EventDetailContent() {
       await apiFetch(`/events/${id}`, { method: 'DELETE' });
       router.push('/events');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Error');
+      showToast(err instanceof Error ? err.message : 'Error al eliminar el evento', 'error');
       setActionLoading(false);
     }
   };

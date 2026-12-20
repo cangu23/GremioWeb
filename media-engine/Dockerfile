@@ -23,7 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Layer 2: Install Python dependencies
 # Only rebuilds when requirements.txt changes
 COPY requirements.txt .
-RUN pip install --no-cache-dir --user -r requirements.txt
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # ── RUNTIME STAGE ─────────────────────────────────────
 FROM --platform=linux/amd64 python:3.12-slim AS runner
@@ -42,13 +42,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Layer 2: Copy installed Python packages from builder
-COPY --from=builder /root/.local /root/.local
+COPY --from=builder /install /usr/local
 
 # Layer 3: Copy application code last (changes most often)
 COPY app ./app
 
-# Make scripts in .local usable
-ENV PATH=/root/.local/bin:$PATH
+# Run as non-root user
+RUN useradd -m -u 10001 appuser && chown -R appuser:appuser /app
+USER appuser
 
 # Render injects the PORT env var dynamically
 EXPOSE 8001

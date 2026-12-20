@@ -32,41 +32,64 @@ const verifyGoogleToken = async (credential: string): Promise<GoogleTokenPayload
 
       const payload = ticket.getPayload();
       if (payload && payload.email) {
+        if (payload.email_verified !== true) {
+          throw new AppError('Tu cuenta de Google debe tener el correo electrónico verificado.', 403);
+        }
         return {
           sub: payload.sub,
-          email: payload.email,
+          email: payload.email.trim().toLowerCase(),
           name: payload.name || payload.given_name || payload.email.split('@')[0],
           picture: payload.picture || '',
         };
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof AppError) throw err;
       // Si falla como ID token, intentar como access token a continuación
     }
   }
 
-  // 2. Probar como access_token consultando la API userinfo de Google
+  // 2. Probar como access_token verificando audiencia (aud/azp) y email_verified vía tokeninfo
   try {
-    const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${credential}` },
-    });
-    if (userInfoRes.ok) {
-      const info = (await userInfoRes.json()) as {
+    const tokenInfoRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(credential)}`
+    );
+    if (tokenInfoRes.ok) {
+      const tokenInfo = (await tokenInfoRes.json()) as {
+        aud?: string;
+        azp?: string;
         sub?: string;
         email?: string;
-        name?: string;
-        given_name?: string;
-        picture?: string;
+        email_verified?: string | boolean;
       };
-      if (info.email && info.sub) {
+      const expectedAud = env.GOOGLE_CLIENT_ID;
+      const audMatches = Boolean(expectedAud) && (tokenInfo.aud === expectedAud || tokenInfo.azp === expectedAud);
+      const emailVerified = tokenInfo.email_verified === 'true' || tokenInfo.email_verified === true;
+      if (!audMatches || !emailVerified || !tokenInfo.email || !tokenInfo.sub) {
+        throw new AppError('Token de Google no autorizado para esta aplicación o sin correo verificado.', 401);
+      }
+
+      const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${credential}` },
+      });
+      if (userInfoRes.ok) {
+        const info = (await userInfoRes.json()) as {
+          sub?: string;
+          email?: string;
+          name?: string;
+          given_name?: string;
+          picture?: string;
+        };
+        const resolvedEmail = (info.email || tokenInfo.email).trim().toLowerCase();
         return {
-          sub: info.sub,
-          email: info.email,
-          name: info.name || info.given_name || info.email.split('@')[0],
+          sub: info.sub || tokenInfo.sub,
+          email: resolvedEmail,
+          name: info.name || info.given_name || resolvedEmail.split('@')[0],
           picture: info.picture || '',
         };
       }
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof AppError) throw err;
     // Continuar al error
   }
 

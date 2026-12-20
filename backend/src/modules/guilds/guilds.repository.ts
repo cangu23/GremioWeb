@@ -48,6 +48,7 @@ export const findGuildById = (id: string) => {
 
 export const findAllGuilds = () => {
   return prisma.guild.findMany({
+    where: { isSuspended: false },
     include: guildIncludes,
     orderBy: { createdAt: 'desc' },
   });

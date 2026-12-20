@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks (vi.hoisted so they initialize before vi.mock) ──
-const mockPrisma = vi.hoisted(() => ({
-  season: {
-    findFirst: vi.fn(),
-    updateMany: vi.fn(),
-    create: vi.fn(),
-  },
+const mockPrisma = vi.hoisted(() => {
+  const client: any = {
+    season: {
+      findFirst: vi.fn(),
+      updateMany: vi.fn(),
+      create: vi.fn(),
+    },
   passLevel: {
     findMany: vi.fn(),
     findUnique: vi.fn(),
@@ -59,7 +60,12 @@ const mockPrisma = vi.hoisted(() => ({
     count: vi.fn(),
     create: vi.fn(),
   },
-}));
+  };
+  client.$transaction = vi.fn(async (arg: any) =>
+    typeof arg === 'function' ? arg(client) : Promise.all(arg)
+  );
+  return client;
+});
 
 const mockAddStardust = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ stardustEarned: 100, newBalance: 1000, multiplier: 1 })
@@ -284,15 +290,28 @@ describe('Pase Estelar — Economía, Dual-Track, Cofres y Rollover', () => {
       isPremium: false,
       claimedLevels: serializeClaimedLevels({ free: [], premium: [], openedChests: [] }),
     });
-    mockPrisma.userSeasonPass.update.mockResolvedValue({ level: 11 });
+    mockPrisma.userSeasonPass.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.user.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.stardustTransaction.create.mockResolvedValue({});
 
     const res = await skipPassLevelWithStardust('u1');
     expect(res.newLevel).toBe(11);
-    expect(mockSpendStardust).toHaveBeenCalledWith(
-      'u1',
-      SKIP_LEVEL_STARDUST_COST,
-      'Salto de Nivel en Pase Estelar a Nivel 11'
-    );
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.userSeasonPass.updateMany).toHaveBeenCalledWith({
+      where: { id: 'usp-1', level: 10 },
+      data: { level: 11 },
+    });
+    expect(mockPrisma.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'u1', stardust: { gte: SKIP_LEVEL_STARDUST_COST } },
+      data: { stardust: { decrement: SKIP_LEVEL_STARDUST_COST } },
+    });
+    expect(mockPrisma.stardustTransaction.create).toHaveBeenCalledWith({
+      data: {
+        userId: 'u1',
+        amount: -SKIP_LEVEL_STARDUST_COST,
+        reason: 'Salto de Nivel en Pase Estelar a Nivel 11',
+      },
+    });
     expect(mockPrisma.user.update).not.toHaveBeenCalled();
   });
 

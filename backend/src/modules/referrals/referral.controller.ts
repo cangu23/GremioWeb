@@ -17,7 +17,8 @@ export const getMyReferrals = async (req: Request, res: Response, next: NextFunc
 
 export const getLeaderboard = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : 10;
+    const parsedLimit = parseInt(String(req.query.limit ?? '10'), 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(50, Math.max(1, parsedLimit)) : 10;
     const period = req.query.period === 'all_time' ? 'all_time' : 'monthly';
     const result = await ReferralService.getReferralLeaderboard(limit, period);
 

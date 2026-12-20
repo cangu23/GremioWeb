@@ -305,7 +305,7 @@ function UserSettings() {
     try {
       const payload: Record<string, unknown> = {
         avatarUrl: trimmedAvatar || undefined,
-        bio: bio.trim() || undefined,
+        bio: bio.trim(),
         bannerColor: bannerColor || undefined,
         displayedRole: displayedRole || undefined,
       };

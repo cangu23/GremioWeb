@@ -104,6 +104,7 @@ export default function PremiumPage() {
             amount: price,
             type: 'PLAN_SUSCRIPTION',
             planKey,
+            creatorCode: creatorCode?.trim() || undefined,
           }),
         });
 
@@ -448,7 +449,6 @@ export default function PremiumPage() {
                   { feature: 'Badge de Plan exclusivo', free: '—', astro: 'Azul', nova: 'Morado', stellar: 'Dorado Animado' },
                   { feature: 'Borde de avatar personalizado', free: 'Estático', astro: 'Azul neón', nova: 'Morado pulsante', stellar: 'Dorado animado' },
                   { feature: 'Personalización de Banner', free: 'Color Base', astro: 'Gradiente / Imagen', nova: 'Banner GIF Animado', stellar: 'Video / Animado' },
-                  { feature: 'Música en el Perfil', free: '—', astro: '—', nova: 'Incluido', stellar: 'Incluido' },
                   { feature: 'Efectos de Partículas en Perfil', free: '—', astro: '—', nova: '—', stellar: 'Cósmicas' },
                   { feature: 'Mascota Virtual Acompañante', free: '—', astro: '—', nova: '—', stellar: 'Incluido' },
                   { feature: 'Publicaciones y chats', free: 'Ilimitados', astro: 'Ilimitados', nova: 'Ilimitados', stellar: 'Ilimitados' },

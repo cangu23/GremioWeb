@@ -161,7 +161,7 @@ export const initDiscordConnect = (req: Request, res: Response) => {
       nonce: crypto.randomBytes(16).toString('hex'),
       purpose: 'discord_connect_init',
     },
-    env.JWT_ACCESS_SECRET,
+    `${env.JWT_ACCESS_SECRET}:discord_connect`,
     { expiresIn: '2m' }
   );
 
@@ -177,7 +177,7 @@ export const redirectToDiscordConnect = (req: Request, res: Response) => {
 
   if (!userId && typeof req.query.token === 'string' && req.query.token) {
     try {
-      const decoded = jwt.verify(req.query.token, env.JWT_ACCESS_SECRET) as {
+      const decoded = jwt.verify(req.query.token, `${env.JWT_ACCESS_SECRET}:discord_connect`) as {
         userId?: string;
         purpose?: string;
       };
@@ -212,7 +212,7 @@ export const redirectToDiscordConnect = (req: Request, res: Response) => {
 
   const signedStateToken = jwt.sign(
     { state, userId, purpose: 'discord_connect' },
-    env.JWT_ACCESS_SECRET,
+    `${env.JWT_ACCESS_SECRET}:discord_connect`,
     { expiresIn: '10m' }
   );
 

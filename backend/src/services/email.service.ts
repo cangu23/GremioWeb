@@ -7,6 +7,14 @@ interface SendPasswordResetParams {
   resetUrl: string;
 }
 
+const escapeHtml = (value: string): string =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 export const sendPasswordResetEmail = async ({
   to,
   username,
@@ -50,7 +58,7 @@ export const sendPasswordResetEmail = async ({
           <tr>
             <td style="padding: 32px 32px 28px;">
               <h2 style="font-size: 1.25rem; font-weight: 700; margin: 0 0 14px; color: #ffffff;">
-                Hola, <span style="color: #00e5ff;">${username}</span> ✧
+                Hola, <span style="color: #00e5ff;">${escapeHtml(username)}</span> ✧
               </h2>
               <p style="font-size: 0.95rem; line-height: 1.65; color: #cbd5e1; margin: 0 0 24px;">
                 Hemos recibido una solicitud para restablecer la contraseña de tu cuenta en <strong>Gremio Estelar</strong>. Presiona el siguiente botón para elegir una nueva clave cósmica:

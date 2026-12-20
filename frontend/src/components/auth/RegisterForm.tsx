@@ -194,11 +194,11 @@ export default function RegisterForm() {
           }}
         >
           Al registrarte, aceptas nuestros{' '}
-          <Link href="/support" style={{ color: '#E8C77A', textDecoration: 'none' }}>
+          <Link href="/terms" style={{ color: '#E8C77A', textDecoration: 'none' }}>
             Términos
           </Link>{' '}
           y{' '}
-          <Link href="/support" style={{ color: '#E8C77A', textDecoration: 'none' }}>
+          <Link href="/privacy" style={{ color: '#E8C77A', textDecoration: 'none' }}>
             Privacidad
           </Link>
           .

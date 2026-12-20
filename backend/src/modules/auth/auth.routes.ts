@@ -107,7 +107,7 @@ router.get('/discord/connect', oauthLimiter, DiscordController.redirectToDiscord
 router.get('/discord/connect/callback', oauthLimiter, DiscordController.handleDiscordConnectCallback);
 
 // Token exclusivo para aplicación de escritorio Estelar Forge (requiere cuenta del gremio activa y rol de creador)
-router.post('/desktop-token', authenticate, AuthController.createDesktopToken);
+router.post('/desktop-token', verifyLicenseLimiter, authenticate, AuthController.createDesktopToken);
 router.post('/verify-license', verifyLicenseLimiter, AuthController.verifyLicense);
 
 export default router;

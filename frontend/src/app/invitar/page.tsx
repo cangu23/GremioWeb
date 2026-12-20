@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/AuthContext';
 import { apiFetch } from '@/lib/api';
-import Navbar from '@/components/layout/Navbar';
 import Link from 'next/link';
 import {
   Sparkles,
@@ -186,7 +185,6 @@ export default function InvitarPage() {
 
   return (
     <div style={{ minHeight: '100vh', background: '#0a0915', color: '#fff', paddingBottom: '80px' }}>
-      <Navbar />
 
       <main style={{ maxWidth: '1100px', margin: '0 auto', padding: '30px 20px' }}>
         {/* Hero Banner */}
@@ -413,7 +411,7 @@ export default function InvitarPage() {
               <input
                 type="text"
                 readOnly
-                value={myData?.referralLink || `https://gremioweb.com/register?ref=${user.username}`}
+                value={myData?.referralLink || `https://gremioestelar.com/register?ref=${user.username}`}
                 style={{
                   flex: 1,
                   minWidth: '280px',

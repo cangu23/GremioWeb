@@ -255,7 +255,7 @@ function ProfileContent() {
         setIsFollowed(true);
         setProfile(prev => prev ? { ...prev, _count: { ...prev._count, followers: prev._count.followers + 1 } } : prev);
       }
-    } catch (err: unknown) { setError(err instanceof Error ? err.message : 'Error'); }
+    } catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error al seguir', 'error'); }
     finally { setFollowLoading(false); }
   };
 
@@ -280,7 +280,7 @@ function ProfileContent() {
         showToast('No se pudo abrir el checkout de PayPal.', 'error');
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Error al procesar la donación con PayPal');
+      showToast(err instanceof Error ? err.message : 'Error al procesar la donación con PayPal', 'error');
     } finally { setDonateLoading(false); }
   };
 

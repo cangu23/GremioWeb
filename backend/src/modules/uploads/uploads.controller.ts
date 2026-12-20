@@ -247,8 +247,17 @@ export const handleUploadCafeImage = async (req: Request, res: Response, next: N
   await handleUpload(req, res, next, folder, { maxWidth, quality: 80 });
 };
 
-// Upload pet image/GIF handler
+// Upload pet image/GIF handler (STELLAR or ADMIN only)
 export const handleUploadPetImage = async (req: Request, res: Response, next: NextFunction) => {
+  const user = (req as any).user;
+  const effectivePlan = getEffectivePlan(user?.plan, user?.role);
+  if (effectivePlan !== 'STELLAR') {
+    res.status(403).json({
+      status: 'error',
+      message: 'La subida de imágenes de mascota es exclusiva de miembros Stellar Elite.',
+    });
+    return;
+  }
   await handleUpload(req, res, next, 'pets', { maxWidth: 1024, quality: 90 });
 };
 
@@ -356,6 +365,8 @@ export async function validateProxyTargetUrl(rawUrl: string): Promise<URL> {
   return parsed;
 }
 
+const ALLOWED_PROXY_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+
 export const handleProxyImage = async (req: Request, res: Response) => {
   const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
   if (!rawUrl) {
@@ -363,37 +374,53 @@ export const handleProxyImage = async (req: Request, res: Response) => {
     return;
   }
 
-  let targetUrl: URL;
+  let currentUrl: URL;
   try {
-    targetUrl = await validateProxyTargetUrl(rawUrl);
+    currentUrl = await validateProxyTargetUrl(rawUrl);
   } catch (err) {
     res.status(400).json({ status: 'error', message: err instanceof Error ? err.message : 'URL no permitida.' });
     return;
   }
 
   try {
-    const upstream = await fetch(targetUrl.toString(), {
-      method: 'GET',
-      redirect: 'follow',
-      signal: AbortSignal.timeout(12_000),
-      headers: {
-        Accept: 'image/*,*/*;q=0.8',
-        'User-Agent': 'GremioEstelar-MediaProxy/1.0',
-      },
-    });
-
-    if (upstream.url && upstream.url !== targetUrl.toString()) {
-      await validateProxyTargetUrl(upstream.url);
+    let upstream: globalThis.Response | null = null;
+    for (let hop = 0; hop <= 3; hop++) {
+      const attempt = await fetch(currentUrl.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(12_000),
+        headers: {
+          Accept: 'image/jpeg,image/png,image/webp,image/gif;q=0.9,*/*;q=0.5',
+          'User-Agent': 'GremioEstelar-MediaProxy/1.0',
+        },
+      });
+      if (attempt.status >= 300 && attempt.status < 400) {
+        const location = attempt.headers.get('location');
+        if (!location || hop === 3) {
+          res.status(502).json({ status: 'error', message: 'Demasiadas redirecciones al obtener la imagen.' });
+          return;
+        }
+        const nextUrl = new URL(location, currentUrl).toString();
+        try {
+          currentUrl = await validateProxyTargetUrl(nextUrl);
+        } catch (err) {
+          res.status(400).json({ status: 'error', message: err instanceof Error ? err.message : 'Redirección no permitida.' });
+          return;
+        }
+        continue;
+      }
+      upstream = attempt;
+      break;
     }
 
-    if (!upstream.ok) {
-      res.status(502).json({ status: 'error', message: `No se pudo descargar la imagen (${upstream.status}).` });
+    if (!upstream || !upstream.ok) {
+      res.status(502).json({ status: 'error', message: `No se pudo descargar la imagen (${upstream?.status ?? 'sin respuesta'}).` });
       return;
     }
 
     const contentType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    if (!contentType.startsWith('image/')) {
-      res.status(415).json({ status: 'error', message: 'El enlace no apunta a una imagen válida.' });
+    if (!ALLOWED_PROXY_MIMES.has(contentType)) {
+      res.status(415).json({ status: 'error', message: 'El enlace no apunta a una imagen válida (solo JPEG, PNG, WebP o GIF).' });
       return;
     }
 
@@ -403,15 +430,35 @@ export const handleProxyImage = async (req: Request, res: Response) => {
       return;
     }
 
-    const arrayBuf = await upstream.arrayBuffer();
-    if (arrayBuf.byteLength > MAX_PROXY_BYTES) {
-      res.status(413).json({ status: 'error', message: 'La imagen supera el límite permitido (8MB).' });
-      return;
+    const reader = upstream.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_PROXY_BYTES) {
+            await reader.cancel().catch(() => {});
+            res.status(413).json({ status: 'error', message: 'La imagen supera el límite permitido (8MB).' });
+            return;
+          }
+          chunks.push(value);
+        }
+      }
+    } else {
+      const arrayBuf = await upstream.arrayBuffer();
+      if (arrayBuf.byteLength > MAX_PROXY_BYTES) {
+        res.status(413).json({ status: 'error', message: 'La imagen supera el límite permitido (8MB).' });
+        return;
+      }
+      chunks.push(new Uint8Array(arrayBuf));
     }
 
     res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'private, max-age=300');
-    res.send(Buffer.from(arrayBuf));
+    res.send(Buffer.concat(chunks));
   } catch (err) {
     res.status(502).json({
       status: 'error',

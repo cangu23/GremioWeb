@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/AuthContext';
 import Link from 'next/link';
 import GoogleLoginButton from '@/components/auth/GoogleLoginButton';
@@ -12,12 +12,15 @@ import { AlertCircle, FourPointStar } from '@/components/ui/Icons';
 export default function LoginForm() {
   const { user, isLoading, login } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawRedirect = searchParams?.get('redirect') || '';
+  const safeRedirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/dashboard';
 
   useEffect(() => {
     if (!isLoading && user) {
-      router.push('/dashboard');
+      router.push(safeRedirect);
     }
-  }, [user, isLoading, router]);
+  }, [user, isLoading, router, safeRedirect]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -38,7 +41,7 @@ export default function LoginForm() {
       if (parsed && !parsed.displayName) {
         router.push('/inscripcion');
       } else {
-        router.push('/dashboard');
+        router.push(safeRedirect);
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Error al iniciar sesión');

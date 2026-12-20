@@ -2,7 +2,8 @@ import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../database';
 import { ioContext } from '../../websocket/socket.server';
 import { trackMissionProgress } from '../ecosystem/missions.service';
-import { spendStardust } from '../ecosystem/stardust.service';
+import AppError from '../../errors/AppError';
+import { hasAnyRole } from '@gremio-estelar/shared';
 
 export const feedPet = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -33,28 +34,50 @@ export const feedPet = async (req: Request, res: Response, next: NextFunction) =
       return;
     }
 
-    // Check payment: 20 Stardust per feeding (atomic debit + transaction log)
+    // Atomic Stardust debit + pet XP/hunger update inside a single transaction
     const FEED_COST = 20;
-    await spendStardust(feederId, FEED_COST, `Alimentar mascota de @${petOwner.username}`);
+    const isAdmin = hasAnyRole(feeder.role, ['ADMIN']);
+    const { updatedOwner, newLevel, leveledUp } = await prisma.$transaction(async (tx) => {
+      if (!isAdmin) {
+        const debited = await tx.user.updateMany({
+          where: { id: feederId, stardust: { gte: FEED_COST } },
+          data: { stardust: { decrement: FEED_COST } },
+        });
+        if (debited.count === 0) {
+          throw new AppError(`No tienes suficiente Stardust. Necesitas ⭐ ${FEED_COST}.`, 400);
+        }
+        await tx.stardustTransaction.create({
+          data: {
+            userId: feederId,
+            amount: -FEED_COST,
+            reason: `Alimentar mascota de @${petOwner.username}`,
+          },
+        });
+      }
 
-    // Calculate pet updates
-    const currentHunger = petOwner.petHunger ?? 80;
-    const currentExp = petOwner.petExp ?? 0;
-    const currentLevel = petOwner.petLevel ?? 1;
+      const freshOwner: any = await tx.user.findUnique({ where: { id: petOwnerId } });
+      const currentHunger = freshOwner?.petHunger ?? 80;
+      const currentExp = freshOwner?.petExp ?? 0;
+      const currentLevel = freshOwner?.petLevel ?? 1;
 
-    const newHunger = Math.min(100, currentHunger + 25);
-    const newExp = currentExp + 20;
-    const newLevel = Math.floor(newExp / 100) + 1;
-    const leveledUp = newLevel > currentLevel;
+      const computedHunger = Math.min(100, currentHunger + 25);
+      const computedExp = currentExp + 20;
+      const computedLevel = Math.floor(computedExp / 100) + 1;
 
-    const updatedOwner: any = await prisma.user.update({
-      where: { id: petOwnerId },
-      data: {
-        petHunger: newHunger,
-        petExp: newExp,
-        petLevel: newLevel,
-        lastFedAt: new Date(),
-      },
+      const saved: any = await tx.user.update({
+        where: { id: petOwnerId },
+        data: {
+          petHunger: computedHunger,
+          petExp: computedExp,
+          petLevel: computedLevel,
+          lastFedAt: new Date(),
+        },
+      });
+      return {
+        updatedOwner: saved,
+        newLevel: computedLevel,
+        leveledUp: computedLevel > currentLevel,
+      };
     });
 
     // Track PET_FEED mission

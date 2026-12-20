@@ -1,7 +1,17 @@
 import { prisma } from '../../database';
-import { isVerifiedEffective, canUseAvatarGif, canUseBannerGif, isAnimatedImageUrl } from '@gremio-estelar/shared';
+import { isVerifiedEffective, canUseAvatarGif, canUseBannerGif, canUseBannerImage, isAnimatedImageUrl, hasAnyRole } from '@gremio-estelar/shared';
 import AppError from '../../errors/AppError';
 import { checkSingleStreamer } from './stream-monitor.service';
+import { isValidImageUrl } from '../../utils/sanitize';
+
+const isSafeExternalUrl = (url: string): boolean => {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+};
 
 const featuredProfileIncludes = {
   user: {
@@ -129,6 +139,8 @@ export const getLiveStreamers = async () => {
   const profiles = await prisma.streamerProfile.findMany({
     where: {
       isLive: true,
+      isApproved: true,
+      isHidden: false,
       user: { role: { contains: 'STREAMER' } },
     },
     orderBy: { updatedAt: 'desc' },
@@ -165,7 +177,7 @@ export const getFeaturedStreamers = async () => {
   const featuredWithPosts = await Promise.all(
     profiles.map(async (profile) => {
       const posts = await prisma.post.findMany({
-        where: { userId: profile.userId },
+        where: { userId: profile.userId, isHidden: false },
         orderBy: { createdAt: 'desc' },
         take: 3,
         include: postIncludes,
@@ -212,17 +224,42 @@ export const updateMyStreamerProfile = async (userId: string, data: Record<strin
 
   const existing = await prisma.streamerProfile.findUnique({ where: { userId } });
 
-  if (typeof data.avatarUrl === 'string' && data.avatarUrl) {
-    const isKeep = existing?.avatarUrl === data.avatarUrl || user.avatarUrl === data.avatarUrl;
-    if (!isKeep && isAnimatedImageUrl(data.avatarUrl) && !canUseAvatarGif(user.plan, user.role)) {
+  if (!existing && !hasAnyRole(user.role, ['STREAMER', 'ADMIN', 'OWNER'])) {
+    throw new AppError('Se requiere rol de Streamer para editar este perfil.', 403);
+  }
+
+  if (typeof data.avatarUrl === 'string' && data.avatarUrl.trim()) {
+    const candidateAvatar = data.avatarUrl.trim();
+    if (!isValidImageUrl(candidateAvatar)) {
+      throw new AppError('URL de avatar inválida.', 400);
+    }
+    const isKeep = existing?.avatarUrl === candidateAvatar || user.avatarUrl === candidateAvatar;
+    if (!isKeep && isAnimatedImageUrl(candidateAvatar) && !canUseAvatarGif(user.plan, user.role)) {
       throw new AppError('Los avatares animados (GIF) son exclusivos de miembros Premium (Plan Astro o superior).', 403);
     }
   }
 
-  if (typeof data.bannerUrl === 'string' && data.bannerUrl) {
-    const isKeep = existing?.bannerUrl === data.bannerUrl || user.bannerUrl === data.bannerUrl;
-    if (!isKeep && isAnimatedImageUrl(data.bannerUrl) && !canUseBannerGif(user.plan, user.role)) {
-      throw new AppError('Los banners animados (GIF) son exclusivos de los Planes Nova Pro y Stellar Elite.', 403);
+  if (typeof data.bannerUrl === 'string' && data.bannerUrl.trim()) {
+    const candidateBanner = data.bannerUrl.trim();
+    if (!isValidImageUrl(candidateBanner)) {
+      throw new AppError('URL de banner inválida.', 400);
+    }
+    const isKeep = existing?.bannerUrl === candidateBanner || user.bannerUrl === candidateBanner;
+    if (!isKeep) {
+      if (!canUseBannerImage(user.plan, user.role)) {
+        throw new AppError('Las imágenes de banner requieren Plan Astro o rol de Creador.', 403);
+      }
+      if (isAnimatedImageUrl(candidateBanner) && !canUseBannerGif(user.plan, user.role)) {
+        throw new AppError('Los banners animados (GIF) son exclusivos de los Planes Nova Pro y Stellar Elite.', 403);
+      }
+    }
+  }
+
+  const externalUrlFields = ['twitchUrl', 'youtubeUrl', 'kickUrl', 'tiktokUrl', 'twitterUrl', 'discordUrl', 'websiteUrl', 'kofiUrl'];
+  for (const field of externalUrlFields) {
+    const val = data[field];
+    if (typeof val === 'string' && val.trim() !== '' && !isSafeExternalUrl(val.trim())) {
+      throw new AppError(`El enlace de ${field} debe comenzar con http:// o https://.`, 400);
     }
   }
 

@@ -26,6 +26,9 @@ vi.mock('../notifications/notifications.service', () => ({
 vi.mock('../ecosystem/missions.service', () => ({
   trackMissionProgress: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('../users/profile-stats.service', () => ({
+  recordProfileView: vi.fn().mockResolvedValue(undefined),
+}));
 
 import { getSocialProfile } from './social.service';
 
@@ -167,5 +170,32 @@ describe('social.service getSocialProfile — benefit & hidden creator sanitizat
     const result: any = await getSocialProfile('u1');
     expect(result.vtuberProfile).not.toBeNull();
     expect(result.vtuberProfile.bannerUrl).toBe('https://cdn.example.com/vtuber-banner.png');
+  });
+
+  it('strips sensitive private PII fields from public social profile', async () => {
+    mockUserRepo.getUserProfileById.mockResolvedValue({
+      id: 'u1',
+      username: 'privateUser',
+      email: 'secret@example.com',
+      password: 'hashed-password',
+      resetPasswordToken: 'reset-tok',
+      resetPasswordExpires: new Date(),
+      provider: 'EMAIL',
+      stardust: 99999,
+      status: 'ACTIVE',
+      role: 'USER',
+      plan: 'FREE',
+      vtuberProfile: null,
+      streamerProfile: null,
+    });
+
+    const result: any = await getSocialProfile('u1');
+    expect(result.password).toBeUndefined();
+    expect(result.email).toBeUndefined();
+    expect(result.resetPasswordToken).toBeUndefined();
+    expect(result.resetPasswordExpires).toBeUndefined();
+    expect(result.provider).toBeUndefined();
+    expect(result.stardust).toBeUndefined();
+    expect(result.status).toBeUndefined();
   });
 });

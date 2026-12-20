@@ -29,10 +29,10 @@ interface Mission {
   stardustReward: number;
   xpReward: number;
   actionRequired: string;
-  targetCount: number;
-  currentCount: number;
-  isCompleted: boolean;
-  isClaimed: boolean;
+  goal: number;
+  currentProgress: number;
+  completed: boolean;
+  claimedAt?: string | null;
 }
 
 interface StardustData {
@@ -64,7 +64,7 @@ function getTransactionMeta(reason: string) {
 }
 
 function StardustContent() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const [data, setData] = useState<StardustData | null>(null);
   const [missions, setMissions] = useState<Mission[]>([]);
@@ -93,10 +93,13 @@ function StardustContent() {
   }, []);
 
   useEffect(() => {
+    if (authLoading) return;
     if (user) {
       fetchStardustData();
+    } else {
+      setLoading(false);
     }
-  }, [user, fetchStardustData]);
+  }, [user, authLoading, fetchStardustData]);
 
   const handleClaimMission = async (missionId: string) => {
     setClaimingId(missionId);
@@ -117,6 +120,22 @@ function StardustContent() {
     return (
       <div className="container" style={{ padding: '60px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
         Cargando estadísticas de Stardust...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="container" style={{ padding: '60px 20px', maxWidth: '520px', margin: '0 auto', textAlign: 'center' }}>
+        <div className="glass" style={{ padding: '32px', borderRadius: '20px' }}>
+          <h1 style={{ fontSize: '1.6rem', fontWeight: 800, marginBottom: '10px' }}>⭐ Estadísticas de Stardust</h1>
+          <p style={{ color: 'var(--text-muted)', marginBottom: '20px' }}>
+            Inicia sesión para consultar tu saldo, historial y misiones activas.
+          </p>
+          <Link href="/login?redirect=/stardust" className="btn btn--primary" style={{ padding: '10px 22px', borderRadius: '12px', textDecoration: 'none' }}>
+            Iniciar Sesión
+          </Link>
+        </div>
       </div>
     );
   }
@@ -278,10 +297,12 @@ function StardustContent() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {[...missions].sort((a, b) => {
-                const aClaimed = !!a.isClaimed;
-                const bClaimed = !!b.isClaimed;
-                const aDone = a.isCompleted || (a.currentCount >= a.targetCount);
-                const bDone = b.isCompleted || (b.currentCount >= b.targetCount);
+                const aClaimed = Boolean(a.claimedAt);
+                const bClaimed = Boolean(b.claimedAt);
+                const aGoal = Math.max(1, a.goal || 1);
+                const bGoal = Math.max(1, b.goal || 1);
+                const aDone = Boolean(a.completed) || (a.currentProgress ?? 0) >= aGoal;
+                const bDone = Boolean(b.completed) || (b.currentProgress ?? 0) >= bGoal;
                 const getPriority = (claimed: boolean, done: boolean) => {
                   if (done && !claimed) return 0;
                   if (!done && !claimed) return 1;
@@ -289,13 +310,17 @@ function StardustContent() {
                 };
                 return getPriority(aClaimed, aDone) - getPriority(bClaimed, bDone);
               }).map((m) => {
-                const percent = Math.min(100, Math.round((m.currentCount / m.targetCount) * 100));
+                const goal = Math.max(1, m.goal || 1);
+                const progress = m.currentProgress ?? 0;
+                const isClaimed = Boolean(m.claimedAt);
+                const isDone = Boolean(m.completed) || progress >= goal;
+                const percent = Math.min(100, Math.round((progress / goal) * 100));
                 return (
                   <div
                     key={m.id}
                     style={{
                       padding: '16px', borderRadius: '14px',
-                      background: m.isClaimed ? 'rgba(0,230,118,0.03)' : 'rgba(255,255,255,0.02)',
+                      background: isClaimed ? 'rgba(0,230,118,0.03)' : 'rgba(255,255,255,0.02)',
                       border: '1px solid rgba(255,255,255,0.06)',
                     }}
                   >
@@ -307,11 +332,11 @@ function StardustContent() {
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                       <div style={{ flex: 1, height: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '6px', overflow: 'hidden' }}>
-                        <div style={{ width: `${percent}%`, height: '100%', background: m.isCompleted ? '#00e676' : 'var(--primary)', transition: 'width 0.4s ease' }} />
+                        <div style={{ width: `${percent}%`, height: '100%', background: isDone ? '#00e676' : 'var(--primary)', transition: 'width 0.4s ease' }} />
                       </div>
-                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{m.currentCount}/{m.targetCount}</span>
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{progress}/{goal}</span>
 
-                      {m.isCompleted && !m.isClaimed && (
+                      {isDone && !isClaimed && (
                         <button
                           onClick={() => handleClaimMission(m.id)}
                           disabled={claimingId === m.id}
@@ -321,7 +346,7 @@ function StardustContent() {
                           {claimingId === m.id ? '...' : 'Reclamar'}
                         </button>
                       )}
-                      {m.isClaimed && <span style={{ fontSize: '0.78rem', color: '#00e676', fontWeight: 700 }}>✓ Listo</span>}
+                      {isClaimed && <span style={{ fontSize: '0.78rem', color: '#00e676', fontWeight: 700 }}>✓ Listo</span>}
                     </div>
                   </div>
                 );

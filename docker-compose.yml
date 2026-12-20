@@ -41,7 +41,7 @@ services:
       - R2_SECRET_KEY=${R2_SECRET_KEY:-}
       - R2_BUCKET=${R2_BUCKET:-gremio-estelar-media}
       - R2_PUBLIC_URL=${R2_PUBLIC_URL:-}
-      - MEDIA_ENGINE_TOKEN=${MEDIA_ENGINE_TOKEN:-}
+      - MEDIA_ENGINE_TOKEN=${MEDIA_ENGINE_TOKEN:?MEDIA_ENGINE_TOKEN is required in .env}
     networks:
       - gremio-network
     deploy:
@@ -69,6 +69,7 @@ services:
       # usa tu dominio público (ej: https://gremio.tudominio.com).
       args:
         - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-}
+        - NEXT_PUBLIC_SOCKET_URL=${NEXT_PUBLIC_SOCKET_URL:-}
         - NEXT_PUBLIC_GOOGLE_CLIENT_ID=${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
     container_name: gremio-web-app
     restart: unless-stopped
@@ -94,7 +95,16 @@ services:
       - JWT_ACCESS_EXPIRES_IN=${JWT_ACCESS_EXPIRES_IN:-15m}
       - JWT_REFRESH_EXPIRES_IN=${JWT_REFRESH_EXPIRES_IN:-7d}
       - MEDIA_ENGINE_URL=http://media-engine:8001
-      - MEDIA_ENGINE_TOKEN=${MEDIA_ENGINE_TOKEN:-}
+      - MEDIA_ENGINE_TOKEN=${MEDIA_ENGINE_TOKEN:?MEDIA_ENGINE_TOKEN is required in .env}
+      - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME:-}
+      - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY:-}
+      - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET:-}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID:-}
+      - DISCORD_CLIENT_SECRET=${DISCORD_CLIENT_SECRET:-}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - EMAIL_FROM=${EMAIL_FROM:-}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
       # FRONTEND_URL debe ser tu dominio público (CORS/WebSocket)
       - FRONTEND_URL=${FRONTEND_URL:?FRONTEND_URL is required in .env}
       # TRUST_PROXY=1 (default en prod): estás detrás de Cloudflare Tunnel.

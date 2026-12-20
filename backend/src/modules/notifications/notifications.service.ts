@@ -1,4 +1,4 @@
-import { NOTIFICATION_TYPES } from '@gremio-estelar/shared';
+import { NOTIFICATION_TYPES, hasAnyRole } from '@gremio-estelar/shared';
 import * as NotificationsRepository from './notifications.repository';
 import prisma from '../../database/prisma';
 import AppError from '../../errors/AppError';
@@ -167,11 +167,17 @@ export const notifyMention = async (mentionerUsername: string, postId: string, m
 };
 
 export const notifyNewVtuberRequest = async (requesterUsername: string, requesterDisplayName: string, requestId: string) => {
-  // Find all admin users
-  const admins = await prisma.user.findMany({
-    where: { role: 'ADMIN' },
-    select: { id: true },
+  // Find all admin users (supports multi-role strings like "ADMIN,VTUBER")
+  const candidates = await prisma.user.findMany({
+    where: {
+      OR: [
+        { role: { contains: 'ADMIN' } },
+        { role: { contains: 'OWNER' } },
+      ],
+    },
+    select: { id: true, role: true },
   });
+  const admins = candidates.filter((u) => hasAnyRole(u.role, ['ADMIN', 'OWNER']));
 
   // Notify each admin
   const notifications = admins.map((admin) =>
@@ -188,11 +194,17 @@ export const notifyNewVtuberRequest = async (requesterUsername: string, requeste
 };
 
 export const notifyNewStreamerRequest = async (requesterUsername: string, requesterDisplayName: string, requestId: string) => {
-  // Find all admin users
-  const admins = await prisma.user.findMany({
-    where: { role: 'ADMIN' },
-    select: { id: true },
+  // Find all admin users (supports multi-role strings like "ADMIN,VTUBER")
+  const candidates = await prisma.user.findMany({
+    where: {
+      OR: [
+        { role: { contains: 'ADMIN' } },
+        { role: { contains: 'OWNER' } },
+      ],
+    },
+    select: { id: true, role: true },
   });
+  const admins = candidates.filter((u) => hasAnyRole(u.role, ['ADMIN', 'OWNER']));
 
   // Notify each admin
   const notifications = admins.map((admin) =>

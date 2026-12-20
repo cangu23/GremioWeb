@@ -14,6 +14,7 @@ export const getRecentActivity = async (_req: Request, res: Response, next: Next
     const [recentPosts, upcomingEvents, recentVtubers] = await Promise.all([
       // Latest 5 posts
       prisma.post.findMany({
+        where: { isHidden: false },
         orderBy: { createdAt: 'desc' },
         take: 5,
         include: {
@@ -41,6 +42,7 @@ export const getRecentActivity = async (_req: Request, res: Response, next: Next
 
       // Latest 5 VTubers who created a profile
       prisma.vTuberProfile.findMany({
+        where: { isApproved: true, isHidden: false },
         orderBy: { createdAt: 'desc' },
         take: 5,
         include: {

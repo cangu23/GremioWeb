@@ -70,9 +70,11 @@ export default function CreatorCodeInput({
   }, [onValidationChange]);
 
   useEffect(() => {
-    if (autoValidateInitial && value && value.trim().length >= 2 && !validatedData) {
+    if (!autoValidateInitial || !value || value.trim().length < 3 || validatedData) return;
+    const timer = setTimeout(() => {
       validateCode(value);
-    }
+    }, 400);
+    return () => clearTimeout(timer);
   }, [autoValidateInitial, value, validatedData, validateCode]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {

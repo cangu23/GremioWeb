@@ -83,8 +83,8 @@ export default function GiftPlanModal({
     setSearching(true);
     setSearchError('');
     try {
-      const res = await apiFetch(`/social/search?q=${encodeURIComponent(customUsername.trim())}`);
-      const found = res?.users?.[0] || res?.[0];
+      const res = await apiFetch(`/users/search?q=${encodeURIComponent(customUsername.trim())}`);
+      const found = Array.isArray(res) ? res[0] : res?.users?.[0] || res?.data?.[0];
       if (found) {
         setTargetUser({ id: found.id, username: found.username, displayName: found.displayName });
       } else {
@@ -126,6 +126,7 @@ export default function GiftPlanModal({
           planKey: selectedPlan,
           message: message || undefined,
           anonymous,
+          creatorCode: creatorCode?.trim() || undefined,
         }),
       });
 

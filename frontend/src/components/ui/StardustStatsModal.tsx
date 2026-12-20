@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { useToast } from '@/lib/ToastContext';
 import UserAvatar from '@/components/ui/UserAvatar';
 import Link from 'next/link';
-import { hasAnyRole } from '@gremio-estelar/shared';
+import { hasAnyRole, isStaffRole } from '@gremio-estelar/shared';
 
 interface Transaction {
   id: string;
@@ -25,10 +25,10 @@ interface Mission {
   stardustReward: number;
   xpReward: number;
   actionRequired: string;
-  targetCount: number;
-  currentCount: number;
-  isCompleted: boolean;
-  isClaimed: boolean;
+  goal: number;
+  currentProgress: number;
+  completed: boolean;
+  claimedAt: string | null;
 }
 
 interface StardustData {
@@ -347,12 +347,9 @@ export default function StardustStatsModal({ isOpen, onClose }: StardustStatsMod
     userPlan === 'ASTRO' ||
     userPlan === 'NOVA' ||
     userPlan === 'STELLAR' ||
-    userRole === 'VTUBER' ||
-    userRole === 'STREAMER' ||
-    userRole === 'MAID' ||
-    userRole === 'ADMIN';
+    isStaffRole(userRole);
 
-  const pendingMissions = missions.filter((m) => m.isCompleted && !m.isClaimed);
+  const pendingMissions = missions.filter((m) => (m.completed || m.currentProgress >= m.goal) && !m.claimedAt);
 
   return createPortal(
     <div
@@ -839,10 +836,10 @@ export default function StardustStatsModal({ isOpen, onClose }: StardustStatsMod
                     </p>
                   ) : (
                     [...missions].sort((a, b) => {
-                      const aClaimed = !!a.isClaimed;
-                      const bClaimed = !!b.isClaimed;
-                      const aDone = a.isCompleted || (a.currentCount >= a.targetCount);
-                      const bDone = b.isCompleted || (b.currentCount >= b.targetCount);
+                      const aClaimed = Boolean(a.claimedAt);
+                      const bClaimed = Boolean(b.claimedAt);
+                      const aDone = a.completed || (a.currentProgress >= a.goal);
+                      const bDone = b.completed || (b.currentProgress >= b.goal);
                       const getPriority = (claimed: boolean, done: boolean) => {
                         if (done && !claimed) return 0;
                         if (!done && !claimed) return 1;
@@ -850,7 +847,9 @@ export default function StardustStatsModal({ isOpen, onClose }: StardustStatsMod
                       };
                       return getPriority(aClaimed, aDone) - getPriority(bClaimed, bDone);
                     }).map((m) => {
-                      const percent = Math.min(100, Math.round((m.currentCount / m.targetCount) * 100));
+                      const isClaimed = Boolean(m.claimedAt);
+                      const isCompleted = m.completed || (m.currentProgress >= m.goal);
+                      const percent = m.goal > 0 ? Math.min(100, Math.round((m.currentProgress / m.goal) * 100)) : 0;
                       return (
                         <div
                           key={m.id}
@@ -858,8 +857,8 @@ export default function StardustStatsModal({ isOpen, onClose }: StardustStatsMod
                           style={{
                             padding: '16px',
                             borderRadius: '14px',
-                            borderColor: m.isClaimed ? 'rgba(0,230,118,0.2)' : m.isCompleted ? 'rgba(245,158,11,0.3)' : 'rgba(255,255,255,0.06)',
-                            background: m.isClaimed ? 'rgba(0,230,118,0.03)' : 'rgba(255,255,255,0.02)',
+                            borderColor: isClaimed ? 'rgba(0,230,118,0.2)' : isCompleted ? 'rgba(245,158,11,0.3)' : 'rgba(255,255,255,0.06)',
+                            background: isClaimed ? 'rgba(0,230,118,0.03)' : 'rgba(255,255,255,0.02)',
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
@@ -888,15 +887,15 @@ export default function StardustStatsModal({ isOpen, onClose }: StardustStatsMod
                             <div style={{ flex: 1, height: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '6px', overflow: 'hidden' }}>
                               <div style={{
                                 width: `${percent}%`, height: '100%',
-                                background: m.isCompleted ? '#00e676' : 'var(--primary)',
+                                background: isCompleted ? '#00e676' : 'var(--primary)',
                                 transition: 'width 0.4s ease',
                               }} />
                             </div>
                             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', minWidth: '45px', textAlign: 'right' }}>
-                              {m.currentCount}/{m.targetCount}
+                              {m.currentProgress}/{m.goal}
                             </span>
 
-                            {m.isCompleted && !m.isClaimed && (
+                            {isCompleted && !isClaimed && (
                               <button
                                 onClick={() => handleClaimMission(m.id)}
                                 disabled={claimingId === m.id}
@@ -907,7 +906,7 @@ export default function StardustStatsModal({ isOpen, onClose }: StardustStatsMod
                               </button>
                             )}
 
-                            {m.isClaimed && (
+                            {isClaimed && (
                               <span style={{ fontSize: '0.72rem', color: '#00e676', fontWeight: 700 }}>
                                 ✓ Reclamado
                               </span>

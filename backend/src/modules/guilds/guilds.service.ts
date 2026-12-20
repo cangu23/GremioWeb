@@ -1,8 +1,9 @@
 import AppError from '../../errors/AppError';
+import prisma from '../../database/prisma';
 import * as GuildsRepository from './guilds.repository';
 import * as UserRepository from '../users/user.repository';
 import * as NotificationsService from '../notifications/notifications.service';
-import { CreateGuildPayload, hasAnyRole } from '@gremio-estelar/shared';
+import { CreateGuildPayload, hasAnyRole, canModerateContent } from '@gremio-estelar/shared';
 import { awardXpForAction } from '../gamification/gamification.service';
 import { trackMissionProgress } from '../ecosystem/missions.service';
 
@@ -64,6 +65,7 @@ export const getById = async (id: string, currentUserId?: string) => {
 
   let isMember = false;
   let myRole: string | null = null;
+  let viewerRole: string | null = null;
 
   if (currentUserId) {
     const member = await GuildsRepository.findMember(id, currentUserId);
@@ -71,6 +73,14 @@ export const getById = async (id: string, currentUserId?: string) => {
       isMember = true;
       myRole = member.role;
     }
+    if ((guild as any).isSuspended) {
+      const viewer = await UserRepository.findById(currentUserId);
+      viewerRole = viewer?.role ?? null;
+    }
+  }
+
+  if ((guild as any).isSuspended && !canModerateContent(viewerRole)) {
+    throw new AppError('Este gremio se encuentra suspendido.', 403);
   }
 
   return { ...guild, isMember, myRole };
@@ -81,19 +91,33 @@ export const update = async (id: string, payload: Partial<CreateGuildPayload>, u
   if (!guild) {
     throw new AppError('Gremio no encontrado.', 404);
   }
+  if ((guild as any).isSuspended) {
+    throw new AppError('Este gremio se encuentra suspendido.', 403);
+  }
 
   const member = await GuildsRepository.findMember(id, userId);
   if (!member || (member.role !== 'LEADER' && member.role !== 'OFFICER')) {
     throw new AppError('No tienes permiso para editar este gremio.', 403);
   }
 
-  return GuildsRepository.updateGuild(id, payload);
+  const raw = payload as Record<string, unknown>;
+  const safeData: Record<string, unknown> = {};
+  if (raw.name !== undefined) safeData.name = raw.name;
+  if (raw.description !== undefined) safeData.description = raw.description;
+  if (raw.logoUrl !== undefined) safeData.logoUrl = raw.logoUrl;
+  if (raw.coverUrl !== undefined) safeData.coverUrl = raw.coverUrl;
+  if (raw.tags !== undefined) safeData.tags = raw.tags;
+
+  return GuildsRepository.updateGuild(id, safeData);
 };
 
 export const remove = async (id: string, userId: string) => {
   const guild = await GuildsRepository.findGuildById(id);
   if (!guild) {
     throw new AppError('Gremio no encontrado.', 404);
+  }
+  if ((guild as any).isSuspended) {
+    throw new AppError('Este gremio se encuentra suspendido.', 403);
   }
 
   const member = await GuildsRepository.findMember(id, userId);
@@ -109,6 +133,9 @@ export const join = async (guildId: string, userId: string) => {
   const guild = await GuildsRepository.findGuildById(guildId);
   if (!guild) {
     throw new AppError('Gremio no encontrado.', 404);
+  }
+  if ((guild as any).isSuspended) {
+    throw new AppError('Este gremio se encuentra suspendido.', 403);
   }
 
   const existing = await GuildsRepository.findMember(guildId, userId);
@@ -203,12 +230,21 @@ export const transferLeadership = async (guildId: string, targetUserId: string, 
     throw new AppError('El usuario no es miembro de este gremio.', 404);
   }
 
-  // Swap roles: target → LEADER, requester → OFFICER
-  await GuildsRepository.updateMemberRole(guildId, targetUserId, 'LEADER');
-  await GuildsRepository.updateMemberRole(guildId, requesterId, 'OFFICER');
-
-  // Update guild creator to the new leader
-  await GuildsRepository.updateGuild(guildId, { creatorId: targetUserId });
+  // Swap roles & creator atomically so a mid-failure never leaves 2 or 0 leaders
+  await prisma.$transaction([
+    prisma.guildMember.update({
+      where: { guildId_userId: { guildId, userId: targetUserId } },
+      data: { role: 'LEADER' },
+    }),
+    prisma.guildMember.update({
+      where: { guildId_userId: { guildId, userId: requesterId } },
+      data: { role: 'OFFICER' },
+    }),
+    prisma.guild.update({
+      where: { id: guildId },
+      data: { creatorId: targetUserId },
+    }),
+  ]);
 
   return {
     message: 'Liderazgo transferido correctamente.',
@@ -233,6 +269,9 @@ export const requestJoin = async (guildId: string, userId: string, message?: str
   if (!guild) {
     throw new AppError('Gremio no encontrado.', 404);
   }
+  if ((guild as any).isSuspended) {
+    throw new AppError('Este gremio se encuentra suspendido.', 403);
+  }
 
   const existingMember = await GuildsRepository.findMember(guildId, userId);
   if (existingMember) {
@@ -244,7 +283,12 @@ export const requestJoin = async (guildId: string, userId: string, message?: str
     throw new AppError('Ya tienes una solicitud pendiente para este gremio.', 400);
   }
 
-  const request = await GuildsRepository.createJoinRequest(guildId, userId, message);
+  const request = existingRequest
+    ? await prisma.guildJoinRequest.update({
+        where: { id: existingRequest.id },
+        data: { status: 'PENDING', message: message || null },
+      })
+    : await GuildsRepository.createJoinRequest(guildId, userId, message);
 
   // Notify leader
   const user = await UserRepository.findById(userId);
@@ -264,6 +308,9 @@ export const approveRequest = async (guildId: string, requestId: string, request
   const joinReq = await GuildsRepository.findJoinRequestById(requestId);
   if (!joinReq || joinReq.guildId !== guildId) {
     throw new AppError('Solicitud no encontrada.', 404);
+  }
+  if ((joinReq.guild as any)?.isSuspended) {
+    throw new AppError('Este gremio se encuentra suspendido.', 403);
   }
 
   if (joinReq.status !== 'PENDING') {
@@ -294,6 +341,9 @@ export const rejectRequest = async (guildId: string, requestId: string, requeste
   const joinReq = await GuildsRepository.findJoinRequestById(requestId);
   if (!joinReq || joinReq.guildId !== guildId) {
     throw new AppError('Solicitud no encontrada.', 404);
+  }
+  if ((joinReq.guild as any)?.isSuspended) {
+    throw new AppError('Este gremio se encuentra suspendido.', 403);
   }
 
   if (joinReq.status !== 'PENDING') {

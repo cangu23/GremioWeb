@@ -30,11 +30,11 @@ export const sendRequest = async (senderId: string, receiverId: string) => {
       }
     }
     if (existing.status === 'REJECTED') {
-      // Re-send
-      await FriendRepository.updateFriendRequest(existing.id, { status: 'PENDING' });
-      return { message: 'Solicitud de amistad enviada.', status: 'PENDING' };
+      // Delete old rejected record so re-sending creates the right senderId -> receiverId direction
+      await FriendRepository.deleteFriendRequest(existing.id);
+    } else {
+      throw new AppError('No se puede enviar la solicitud.', 400);
     }
-    throw new AppError('No se puede enviar la solicitud.', 400);
   }
 
   const request = await FriendRepository.sendFriendRequest(senderId, receiverId);

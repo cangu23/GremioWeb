@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import * as UserService from './user.service';
 import * as ProfileStatsService from './profile-stats.service';
-import { hasAnyRole } from '@gremio-estelar/shared';
+import { isAdminRole } from '@gremio-estelar/shared';
 
 export const getMe = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -47,10 +47,9 @@ export const getProfileStats = async (req: Request, res: Response, next: NextFun
 
 export const getUsersByRole = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const role = String(req.params.role || '').toUpperCase();
-    // Roles administrativos y de staff solo los puede consultar un ADMIN
-    const sensitiveRoles = ['OWNER', 'SYSADMIN', 'ADMIN', 'STAFF', 'MODERATOR', 'MOD', 'HELPER'];
-    if (sensitiveRoles.includes(role) && !hasAnyRole(req.user?.role, ['ADMIN', 'OWNER'])) {
+    const role = String(req.params.role || '').trim().toUpperCase();
+    const PUBLIC_ROLES = ['VTUBER', 'STREAMER', 'MAID'];
+    if (!PUBLIC_ROLES.includes(role) && !isAdminRole(req.user?.role)) {
       return res.status(403).json({ message: 'No tienes permiso para ver este listado.' });
     }
     const users = await UserService.getUsersByRole(role);

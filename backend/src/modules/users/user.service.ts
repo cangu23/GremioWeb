@@ -61,7 +61,10 @@ export const getMe = async (userId: string): Promise<UserProfile & { dailyReward
     // Non-blocking
   }
   
-  const { password, ...safeProfile } = userProfile;
+  const { password, resetPasswordToken, resetPasswordExpires, ...safeProfile } = userProfile as typeof userProfile & {
+    resetPasswordToken?: unknown;
+    resetPasswordExpires?: unknown;
+  };
 
   // Insignia azul efectiva: la compra de verificación se refleja en isVerified
   // (y en el perfil VTuber si existe) para que el frontend la pinte.
@@ -304,6 +307,7 @@ export const hardDeleteUser = async (id: string) => {
     await tx.guild.deleteMany({ where: { creatorId: id } }); // members/channels/joinRequests cascadean
     await tx.event.deleteMany({ where: { creatorId: id } }); // attendees cascadean
     await tx.vTuberProfile.deleteMany({ where: { userId: id } });
+    await tx.streamerProfile.deleteMany({ where: { userId: id } });
 
     await tx.user.delete({ where: { id } });
   }, { timeout: 15000 });

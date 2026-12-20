@@ -20,8 +20,13 @@ def _get_client():
 
 
 def is_configured() -> bool:
-    """Check if R2 credentials are set."""
-    return bool(settings.R2_ENDPOINT and settings.R2_ACCESS_KEY and settings.R2_SECRET_KEY)
+    """Check if R2 credentials and public URL are set."""
+    return bool(
+        settings.R2_ENDPOINT
+        and settings.R2_ACCESS_KEY
+        and settings.R2_SECRET_KEY
+        and settings.R2_PUBLIC_URL
+    )
 
 
 def _generate_key(folder: str, ext: str = "webp") -> str:
@@ -65,7 +70,7 @@ def upload(buffer: bytes, folder: str, content_type: str = "image/webp") -> str:
     )
 
     # Return the public URL via R2 Public Development URL or Custom Domain
-    return f"{settings.R2_PUBLIC_URL}/{key}"
+    return f"{settings.R2_PUBLIC_URL.rstrip('/')}/{key}"
 
 
 def upload_with_metadata(buffer: bytes, folder: str, content_type: str = "image/webp",
@@ -98,6 +103,6 @@ def upload_with_metadata(buffer: bytes, folder: str, content_type: str = "image/
     client.put_object(**put_kwargs)
 
     return {
-        "url": f"{settings.R2_PUBLIC_URL}/{key}",
+        "url": f"{settings.R2_PUBLIC_URL.rstrip('/')}/{key}",
         "key": key,
     }

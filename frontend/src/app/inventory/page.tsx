@@ -255,6 +255,17 @@ export default function InventoryPage() {
       showToast('Ve a tu perfil para fijar una publicación', 'info');
       return;
     }
+
+    setActionId(itemId);
+    try {
+      await apiFetch(`/shop/use/${itemId}`, { method: 'POST' });
+      await refreshInventory();
+      showToast('¡Ítem consumido correctamente!', 'success');
+    } catch (e: any) {
+      showToast(e?.message || 'Error al usar el ítem', 'error');
+    } finally {
+      setActionId(null);
+    }
   };
 
   const refundItem = async (itemId: string, name: string) => {

@@ -10,19 +10,21 @@ export const VERIFICATION_DURATION_DAYS = 30;
 export interface VerificationUserLike {
   verifiedUntil?: string | Date | null;
   vtuberProfile?: { isVerified?: boolean | null } | null;
+  streamerProfile?: { isVerified?: boolean | null } | null;
   role?: string | null;
 }
 
 /**
  * Regla unificada de quién luce la insignia azul de verificado:
  *  - staff real (ADMIN/MODERADOR/STAFF/MOD/OWNER) — verificación administrativa
- *  - VTuberProfile.isVerified (admin o compra en VTubers)
+ *  - VTuberProfile.isVerified o StreamerProfile.isVerified
  *  - verifiedUntil vigente (compra de la insignia de verificación)
  */
 export function isVerifiedEffective(user?: VerificationUserLike | null): boolean {
   if (!user) return false;
   if (isStaffRole(user.role)) return true;
   if (user.vtuberProfile?.isVerified) return true;
+  if (user.streamerProfile?.isVerified) return true;
   if (user.verifiedUntil) {
     return new Date(user.verifiedUntil).getTime() > Date.now();
   }

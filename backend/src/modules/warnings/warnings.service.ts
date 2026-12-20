@@ -3,6 +3,7 @@ import prisma from '../../database/prisma';
 import * as AdminRepository from '../admin/admin.repository';
 import * as NotificationsService from '../notifications/notifications.service';
 import { isStaffRole, hasAnyRole, canModerateContent } from '@gremio-estelar/shared';
+import { invalidateUserAuthCache } from '../auth/authenticate';
 
 export const issueWarning = async (inputUserId: string, warnedById: string, reason: string, ip?: string) => {
   if (!reason?.trim()) throw new AppError('Debes proporcionar una razón para la advertencia', 400);
@@ -29,7 +30,7 @@ export const issueWarning = async (inputUserId: string, warnedById: string, reas
   const existingWarnings = await prisma.warning.count({ where: { userId } });
   const strike = existingWarnings + 1;
 
-  let autoBanned = false;
+  const autoBanned = strike >= 3;
 
   // Create the warning
   const warning = await prisma.warning.create({
@@ -38,26 +39,17 @@ export const issueWarning = async (inputUserId: string, warnedById: string, reas
       warnedById,
       reason: reason.trim(),
       strike,
+      autoBanned,
     },
   });
 
   // Auto-ban on 3rd strike
-  if (strike >= 3) {
+  if (autoBanned) {
     await prisma.user.update({
       where: { id: userId },
       data: { status: 'BANNED' },
     });
-    autoBanned = true;
-
-      // Notify via real-time notification
-    NotificationsService.notifyWarning({
-      userId,
-      strike,
-      reason: reason.trim(),
-      warnedByUsername: 'Sistema',
-      remainingWarnings: 0,
-      autoBanned: true,
-    }).catch(() => {});
+    invalidateUserAuthCache(userId);
 
     // Log admin action
     await AdminRepository.createAdminLog({

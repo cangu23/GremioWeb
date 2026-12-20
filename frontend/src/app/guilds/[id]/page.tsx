@@ -212,7 +212,13 @@ function GuildDetailContent() {
     try {
       sock = connectSocket();
       socketRef.current = sock;
-      sock.emit('guild:join', { guildId: id as string });
+      const joinRoom = () => sock.emit('guild:join', { guildId: id as string });
+      joinRoom();
+      sock.on('connect', joinRoom);
+      return () => {
+        sock.off('connect', joinRoom);
+        sock.emit('guild:leave', { guildId: id as string });
+      };
     } catch (err) {
       console.warn('[Socket] Could not connect:', err);
     }
@@ -496,6 +502,8 @@ function GuildDetailContent() {
     try {
       await apiFetch(`/guilds/${id}/join`, { method: 'POST' });
       await fetchGuild();
+      await fetchChannels();
+      socketRef.current?.emit('guild:join', { guildId: id as string });
     } catch {
       await fetchGuild();
     } finally {

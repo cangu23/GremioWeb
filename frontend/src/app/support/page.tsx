@@ -48,6 +48,7 @@ function SupportContent() {
   const { showToast } = useToast();
   const [plans, setPlans] = useState<Record<string, PlanInfo>>({});
   const [currentPlan, setCurrentPlan] = useState<string>('FREE');
+  const [verifiedUntil, setVerifiedUntil] = useState<string | null>(null);
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
   const [loadingVerified, setLoadingVerified] = useState(false);
 
@@ -81,6 +82,7 @@ function SupportContent() {
         ]);
         if (plansRes?.data) setPlans(plansRes.data);
         if (myPlanRes?.data?.plan) setCurrentPlan(myPlanRes.data.plan);
+        setVerifiedUntil(myPlanRes?.data?.verifiedUntil ?? (user as any)?.verifiedUntil ?? null);
       } catch (err) {
         console.error('Error loading plans:', err);
       }
@@ -228,41 +230,52 @@ function SupportContent() {
         })}
       </div>
 
-      {/* Insignia de Verificación — $1.50/mes (incluida en STELLAR) */}
-      <div className="glass" style={{ padding: '24px', borderRadius: '20px', marginBottom: '24px', border: '1px solid rgba(29,155,240,0.35)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1', minWidth: '260px' }}>
-            <div style={{
-              width: '44px', height: '44px', borderRadius: '50%', flexShrink: 0,
-              background: 'radial-gradient(circle at 30% 30%, #1d9bf0, #0b6bc0)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-            }}>
-              <svg width="20" height="20" viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="10" fill="rgba(255,255,255,0.15)"/>
-                <polyline points="7.5 12.5 10.5 15.5 16.5 8.5" stroke="#fff" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            </div>
-            <div>
-              <h3 style={{ margin: '0 0 4px 0', fontSize: '1.1rem', color: '#fff' }}>🔵 Insignia de Verificación</h3>
-              <p style={{ color: 'var(--muted)', margin: 0, fontSize: '0.88rem' }}>
-                Insignia azul oficial para cualquier usuario. {currentPlan === 'STELLAR' ? '✨ Ya incluida en tu Plan Stellar Elite.' : 'También incluida gratis con el Plan Stellar Elite.'}
-              </p>
+      {/* Insignia de Verificación — $1.50/mes (incluida en STELLAR o comprada aparte) */}
+      {(() => {
+        const isVerifiedActive =
+          currentPlan === 'STELLAR' || Boolean(verifiedUntil && new Date(verifiedUntil) > new Date());
+        return (
+          <div className="glass" style={{ padding: '24px', borderRadius: '20px', marginBottom: '24px', border: '1px solid rgba(29,155,240,0.35)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1', minWidth: '260px' }}>
+                <div style={{
+                  width: '44px', height: '44px', borderRadius: '50%', flexShrink: 0,
+                  background: 'radial-gradient(circle at 30% 30%, #1d9bf0, #0b6bc0)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                }}>
+                  <svg width="20" height="20" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="10" fill="rgba(255,255,255,0.15)"/>
+                    <polyline points="7.5 12.5 10.5 15.5 16.5 8.5" stroke="#fff" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+                  </svg>
+                </div>
+                <div>
+                  <h3 style={{ margin: '0 0 4px 0', fontSize: '1.1rem', color: '#fff' }}>🔵 Insignia de Verificación</h3>
+                  <p style={{ color: 'var(--muted)', margin: 0, fontSize: '0.88rem' }}>
+                    Insignia azul oficial para cualquier usuario.{' '}
+                    {currentPlan === 'STELLAR'
+                      ? '✨ Ya incluida en tu Plan Stellar Elite.'
+                      : isVerifiedActive
+                        ? '✨ Tienes tu verificación independiente activa.'
+                        : 'También incluida gratis con el Plan Stellar Elite.'}
+                  </p>
+                </div>
+              </div>
+              {isVerifiedActive ? (
+                <span style={{ color: '#00e676', fontWeight: 800 }}>✓ Verificado activo</span>
+              ) : (
+                <button
+                  onClick={handleBuyVerified}
+                  className="btn"
+                  disabled={loadingVerified}
+                  style={{ background: 'linear-gradient(135deg, #1d9bf0, #0b6bc0)', color: '#fff', fontWeight: 800, padding: '12px 22px' }}
+                >
+                  {loadingVerified ? 'Abriendo PayPal...' : '🔵 Verificar mi cuenta — $1.50/mes'}
+                </button>
+              )}
             </div>
           </div>
-          {currentPlan === 'STELLAR' ? (
-            <span style={{ color: '#00e676', fontWeight: 800 }}>✓ Verificado activo</span>
-          ) : (
-            <button
-              onClick={handleBuyVerified}
-              className="btn"
-              disabled={loadingVerified}
-              style={{ background: 'linear-gradient(135deg, #1d9bf0, #0b6bc0)', color: '#fff', fontWeight: 800, padding: '12px 22px' }}
-            >
-              {loadingVerified ? 'Abriendo PayPal...' : '🔵 Verificar mi cuenta — $1.50/mes'}
-            </button>
-          )}
-        </div>
-      </div>
+        );
+      })()}
 
       <div className="glass" style={{ padding: '28px', borderRadius: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>

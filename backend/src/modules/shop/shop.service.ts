@@ -69,7 +69,7 @@ export const buyItem = async (userId: string, itemId: string) => {
   const item = await ShopRepository.findItemById(itemId);
   if (!item) throw new AppError('Ítem no encontrado', 404);
   if (!item.active) throw new AppError('Este ítem ya no está disponible', 400);
-  if (item.price <= 0) throw new AppError('Este ítem no tiene precio', 400);
+  if (item.price < 0) throw new AppError('Este ítem no tiene un precio válido', 400);
 
   // Calculate effective price with discount if set by admin
   let effectivePrice = item.price;
@@ -80,20 +80,6 @@ export const buyItem = async (userId: string, itemId: string) => {
         effectivePrice = Math.max(0, Math.round(item.price * (1 - parsed.discountPercent / 100)));
       }
     } catch {}
-  }
-
-  // Check user stardust balance
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { stardust: true },
-  });
-  if (!user) throw new AppError('Usuario no encontrado', 404);
-
-  if (user.stardust < effectivePrice) {
-    throw new AppError(
-      `No tienes suficiente Stardust. Necesitas ⭐ ${effectivePrice.toLocaleString()}, tienes ⭐ ${user.stardust.toLocaleString()}.`,
-      400
-    );
   }
 
   const type = item.type;
@@ -223,15 +209,23 @@ export const useConsumable = async (userId: string, itemId: string) => {
     throw new AppError('No te quedan usos de este ítem', 400);
   }
 
-  const newRemaining = purchase.remaining - 1;
+  const updated = await prisma.$transaction(async (tx) => {
+    const dec = await tx.userPurchase.updateMany({
+      where: { id: purchase.id, remaining: { gt: 0 } },
+      data: { remaining: { decrement: 1 } },
+    });
+    if (dec.count === 0) {
+      throw new AppError('No te quedan usos de este ítem', 400);
+    }
+    const fresh = await tx.userPurchase.findUnique({ where: { id: purchase.id } });
+    if (fresh && (fresh.remaining ?? 0) <= 0) {
+      await tx.userPurchase.delete({ where: { id: purchase.id } });
+      return 0;
+    }
+    return fresh?.remaining ?? 0;
+  });
 
-  if (newRemaining <= 0) {
-    await ShopRepository.deletePurchase(purchase.id);
-  } else {
-    await ShopRepository.updatePurchaseRemaining(purchase.id, newRemaining);
-  }
-
-  return { remaining: newRemaining, type };
+  return { remaining: updated, type };
 };
 
 // ─── Refund an item (returns 100% Stardust and removes purchase) ───
@@ -257,6 +251,23 @@ export const refundItem = async (userId: string, itemId: string) => {
         refundPrice = Math.max(0, Math.round(item.price * (1 - parsed.discountPercent / 100)));
       }
     } catch {}
+  }
+
+  // Verificar compra real con gasto de Stardust: evita reembolsar ítems ganados
+  // gratis en Cofres Misteriosos o cobrar precio lleno tras un descuento.
+  if (refundPrice > 0) {
+    const purchaseTx = await prisma.stardustTransaction.findFirst({
+      where: {
+        userId,
+        amount: { lt: 0 },
+        reason: { contains: item.name },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!purchaseTx) {
+      throw new AppError('Este ítem fue obtenido como premio o regalo y no es reembolsable.', 400);
+    }
+    refundPrice = Math.min(refundPrice, Math.abs(purchaseTx.amount));
   }
 
   // Borrado + reembolso en UNA transacción: si fallara el paso intermedio,

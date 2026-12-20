@@ -5,6 +5,7 @@ import adminRoutes from './modules/auth/admin.routes';
 import { adminRoutes as adminModuleRoutes } from './modules/admin';
 
 import * as RequestsController from './modules/admin/requests.controller';
+import * as SettingsController from './modules/admin/settings.controller';
 import { authenticate, authenticateOptional } from './modules/auth/authenticate';
 import userRoutes from './modules/users/user.routes';
 import socialRoutes from './modules/social/social.routes';
@@ -81,6 +82,9 @@ router.get('/applications/my', authenticate, RequestsController.getMyRequests);
 
 // Public stickers endpoint (optional auth, plan-gated for exclusivity)
 router.get('/stickers', authenticateOptional, StickersController.getActiveStickers);
+
+// Public Hoshizora cafe settings (read-only, cafe_* keys only)
+router.get('/cafe-settings', SettingsController.getPublicCafeSettings);
 
 // Root health check
 router.get('/', (req, res) => {

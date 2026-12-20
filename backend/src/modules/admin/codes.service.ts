@@ -5,6 +5,7 @@ import * as CodesRepository from './codes.repository';
 import * as AdminRepository from './admin.repository';
 import AppError from '../../errors/AppError';
 import { hasExactRole, parseUserRoles } from '@gremio-estelar/shared';
+import { invalidateUserAuthCache } from '../auth/authenticate';
 
 const CODE_EXPIRY_DAYS = 30;
 
@@ -155,15 +156,18 @@ export const redeemCode = async (rawCode: string, userId: string) => {
     throw new AppError('El código ha expirado', 410);
   }
 
-  // Update code as used (using scalar field name)
-  await prisma.roleCode.update({
-    where: { id: matchedCode.id },
+  // Update code as used atomically so concurrent requests cannot redeem the same code twice
+  const claimed = await prisma.roleCode.updateMany({
+    where: { id: matchedCode.id, status: 'ACTIVE' },
     data: {
       status: 'USED',
       usedById: userId,
       usedAt: new Date(),
     },
   });
+  if (claimed.count === 0) {
+    throw new AppError('Este código ya fue canjeado', 409);
+  }
 
   // Append new role to existing user roles so Admin/Staff roles are never wiped out
   const currentRolesList = parseUserRoles(currentUser?.role);
@@ -175,6 +179,7 @@ export const redeemCode = async (rawCode: string, userId: string) => {
   const updatedUser = await AdminRepository.updateUser(userId, {
     role: newRoleStr,
   });
+  invalidateUserAuthCache(userId);
 
   // If redeemed role is VTUBER, ensure vTuberProfile is created and approved automatically
   if (matchedCode.role === 'VTUBER') {
