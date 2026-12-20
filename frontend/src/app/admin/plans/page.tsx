@@ -4,177 +4,144 @@ export const dynamic = 'force-dynamic';
 
 import React, { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
-import { useToast } from '@/lib/ToastContext';
 
-interface CustomPlanConfig {
-  id: string;
+interface PlanBenefitInfo {
   name: string;
-  price: string;
-  multiplier: number;
-  uploadLimitMb: number;
-  storeDiscountPct: number;
-  monthlyStardustBonus: number;
-  allowGifs: boolean;
-  allowCustomPets: boolean;
-  color: string;
+  price: number;
+  description: string;
+  stardustMultiplier: number;
+  xpMultiplier: number;
+  maxImagesPerDay: number;
+  badgeColor: string;
+  benefits: string[];
 }
 
-const DEFAULT_PLANS: CustomPlanConfig[] = [
-  { id: 'FREE', name: 'Plan Gratis (Aventurero)', price: '$0 / mes', multiplier: 1.0, uploadLimitMb: 5, storeDiscountPct: 0, monthlyStardustBonus: 0, allowGifs: false, allowCustomPets: false, color: '#a0a0a0' },
-  { id: 'ASTRO', name: 'Plan Astro ⭐', price: '$4.99 / mes (15,000 ⭐)', multiplier: 1.2, uploadLimitMb: 15, storeDiscountPct: 10, monthlyStardustBonus: 200, allowGifs: true, allowCustomPets: false, color: '#818cf8' },
-  { id: 'NOVA', name: 'Plan Nova', price: '$9.99 / mes (35,000 ⭐)', multiplier: 1.5, uploadLimitMb: 50, storeDiscountPct: 15, monthlyStardustBonus: 500, allowGifs: true, allowCustomPets: false, color: '#38bdf8' },
-  { id: 'STELLAR', name: 'Plan Stellar', price: '$19.99 / mes (80,000 ⭐)', multiplier: 2.0, uploadLimitMb: 200, storeDiscountPct: 25, monthlyStardustBonus: 1000, allowGifs: true, allowCustomPets: true, color: '#ffd700' },
-];
+const PLAN_ORDER = ['FREE', 'ASTRO', 'NOVA', 'STELLAR'];
 
-export default function PlanBuilderPage() {
-  const { showToast } = useToast();
-  const [plans, setPlans] = useState<CustomPlanConfig[]>(DEFAULT_PLANS);
-  const [saving, setSaving] = useState(false);
+export default function AdminPlansPage() {
+  const [plans, setPlans] = useState<Record<string, PlanBenefitInfo> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiFetch('/admin/settings').then(res => {
-      if (res?.settings?.plans_config) {
-        try {
-          const parsed = JSON.parse(res.settings.plans_config);
-          if (Array.isArray(parsed) && parsed.length > 0) setPlans(parsed);
-        } catch {}
-      }
-    }).catch(() => {});
+    let active = true;
+    apiFetch('/ecosystem/plans')
+      .then((res) => {
+        if (!active) return;
+        if (res?.data && typeof res.data === 'object') {
+          setPlans(res.data);
+        } else {
+          setError('No se pudieron cargar los planes desde el servidor.');
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Error al consultar los planes.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
   }, []);
 
-  const handleSavePlans = async () => {
-    setSaving(true);
-    try {
-      await apiFetch('/admin/settings', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          settings: {
-            plans_config: JSON.stringify(plans),
-          },
-        }),
-      });
-      showToast('¡Configuración de Planes Premium guardada con éxito!', 'success');
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : 'Error al guardar planes', 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const updatePlanField = (index: number, field: keyof CustomPlanConfig, value: any) => {
-    const updated = [...plans];
-    updated[index] = { ...updated[index], [field]: value };
-    setPlans(updated);
-  };
+  const orderedKeys = plans
+    ? [...PLAN_ORDER.filter((k) => plans[k]), ...Object.keys(plans).filter((k) => !PLAN_ORDER.includes(k))]
+    : [];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      
-      {/* Top Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h1 style={{ fontSize: '1.4rem', fontWeight: 900, color: '#fff', margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
-            Constructor Visual de Planes Premium (Plan Builder)
+          <h1 style={{ fontSize: '1.4rem', fontWeight: 900, color: '#fff', margin: 0 }}>
+            Planes Premium (Configuración Real)
           </h1>
           <p style={{ fontSize: '0.82rem', color: '#a0a0a0', margin: '4px 0 0' }}>
-            Configura precios, multiplicadores de Stardust, espacio de subida y ventajas de cada membresía.
+            Vista de solo lectura sincronizada directamente con los precios, multiplicadores y límites activos en el servidor.
           </p>
         </div>
 
-        <button
-          onClick={handleSavePlans}
-          disabled={saving}
-          style={{
-            padding: '10px 24px', borderRadius: '8px',
-            background: 'linear-gradient(135deg, #ffd700, #f59e0b)',
-            border: 'none', color: '#000', fontWeight: 900, fontSize: '0.85rem',
-            cursor: saving ? 'wait' : 'pointer', boxShadow: '0 0 16px rgba(255, 215, 0, 0.4)'
-          }}
-        >
-          {saving ? 'GUARDANDO...' : 'GUARDAR PLANES'}
-        </button>
+        <span style={{
+          padding: '8px 14px',
+          borderRadius: '8px',
+          background: 'rgba(16, 185, 129, 0.14)',
+          border: '1px solid rgba(16, 185, 129, 0.4)',
+          color: '#34d399',
+          fontWeight: 800,
+          fontSize: '0.75rem',
+          letterSpacing: '0.04em',
+          textTransform: 'uppercase',
+        }}>
+          Fuente: Backend en vivo
+        </span>
       </div>
 
-      {/* Grid of Plans */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '18px' }}>
-        {plans.map((p, idx) => (
-          <div
-            key={p.id}
-            style={{
-              background: '#0d0d12',
-              border: `1px solid ${p.color}55`,
-              borderRadius: '12px',
-              padding: '20px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '14px',
-              boxShadow: `0 4px 20px ${p.color}15`,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '1.1rem', fontWeight: 900, color: p.color }}>{p.name}</span>
-              <span style={{ fontSize: '0.72rem', background: `${p.color}22`, border: `1px solid ${p.color}44`, color: p.color, padding: '2px 8px', borderRadius: '12px', fontWeight: 800 }}>
-                x{Number(p.multiplier ?? 1).toFixed(1)} Stardust
-              </span>
-            </div>
+      {loading && (
+        <div style={{ padding: '32px', textAlign: 'center', color: '#a0a0a0', background: '#0d0d12', border: '1px solid #1a1a20', borderRadius: '8px' }}>
+          Cargando planes activos...
+        </div>
+      )}
 
-            <div>
-              <label style={{ fontSize: '0.72rem', color: '#a0a0a0', display: 'block', marginBottom: '4px' }}>Precio & Costo:</label>
-              <input
-                type="text"
-                value={p.price}
-                onChange={e => updatePlanField(idx, 'price', e.target.value)}
-                style={{ width: '100%', padding: '8px', background: '#050505', border: '1px solid #262626', color: '#fff', fontSize: '0.82rem', borderRadius: '6px', outline: 'none' }}
-              />
-            </div>
+      {!loading && error && (
+        <div style={{ padding: '20px', color: '#f87171', background: 'rgba(244, 63, 94, 0.1)', border: '1px solid rgba(244, 63, 94, 0.35)', borderRadius: '8px' }}>
+          {error}
+        </div>
+      )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <div>
-                <label style={{ fontSize: '0.70rem', color: '#a0a0a0', display: 'block', marginBottom: '2px' }}>Multiplicador Stardust:</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={p.multiplier}
-                  onChange={e => updatePlanField(idx, 'multiplier', Number(e.target.value))}
-                  style={{ width: '100%', padding: '6px', background: '#050505', border: '1px solid #262626', color: '#fff', fontSize: '0.80rem', borderRadius: '6px', outline: 'none' }}
-                />
+      {!loading && !error && plans && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}>
+          {orderedKeys.map((key) => {
+            const p = plans[key];
+            const accent = p.badgeColor || '#a0a0a0';
+            return (
+              <div
+                key={key}
+                style={{
+                  background: '#0d0d12',
+                  border: `1px solid ${accent}55`,
+                  borderRadius: '10px',
+                  padding: '20px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <div>
+                    <div style={{ fontSize: '0.7rem', color: accent, fontWeight: 800, letterSpacing: '0.08em' }}>{key}</div>
+                    <h2 style={{ margin: '2px 0 0', fontSize: '1.1rem', color: '#fff', fontWeight: 800 }}>{p.name}</h2>
+                  </div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 900, color: accent }}>
+                    ${p.price.toFixed(2)}<span style={{ fontSize: '0.7rem', color: '#a0a0a0', fontWeight: 600 }}>/mes</span>
+                  </div>
+                </div>
+
+                <p style={{ margin: 0, fontSize: '0.8rem', color: '#a0a0a0' }}>{p.description}</p>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', background: '#050505', border: '1px solid #1a1a20', borderRadius: '6px', padding: '10px', textAlign: 'center' }}>
+                  <div>
+                    <div style={{ fontSize: '0.66rem', color: '#71717a', textTransform: 'uppercase' }}>Stardust</div>
+                    <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#fbbf24' }}>×{p.stardustMultiplier}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.66rem', color: '#71717a', textTransform: 'uppercase' }}>XP</div>
+                    <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#38bdf8' }}>×{p.xpMultiplier}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.66rem', color: '#71717a', textTransform: 'uppercase' }}>Imgs/día</div>
+                    <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#34d399' }}>{p.maxImagesPerDay}</div>
+                  </div>
+                </div>
+
+                <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.78rem', color: '#d4d4d8' }}>
+                  {p.benefits.map((b, i) => (
+                    <li key={i}>{b}</li>
+                  ))}
+                </ul>
               </div>
-              <div>
-                <label style={{ fontSize: '0.70rem', color: '#a0a0a0', display: 'block', marginBottom: '2px' }}>Descuento Tienda %:</label>
-                <input
-                  type="number"
-                  value={p.storeDiscountPct}
-                  onChange={e => updatePlanField(idx, 'storeDiscountPct', Number(e.target.value))}
-                  style={{ width: '100%', padding: '6px', background: '#050505', border: '1px solid #262626', color: '#fff', fontSize: '0.80rem', borderRadius: '6px', outline: 'none' }}
-                />
-              </div>
-            </div>
-
-            {/* Feature Toggles */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px', fontSize: '0.78rem' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', color: p.allowGifs ? '#34d399' : '#71717a' }}>
-                <input
-                  type="checkbox"
-                  checked={p.allowGifs}
-                  onChange={e => updatePlanField(idx, 'allowGifs', e.target.checked)}
-                />
-                Permitir GIFs Animados
-              </label>
-
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', color: p.allowCustomPets ? '#fbbf24' : '#71717a' }}>
-                <input
-                  type="checkbox"
-                  checked={p.allowCustomPets}
-                  onChange={e => updatePlanField(idx, 'allowCustomPets', e.target.checked)}
-                />
-                Solicitud de Mascota Personalizada
-              </label>
-            </div>
-
-          </div>
-        ))}
-      </div>
-
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

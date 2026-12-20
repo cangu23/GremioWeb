@@ -34,6 +34,24 @@ export default function AdminWarningsPage() {
   const [targetUserId, setTargetUserId] = useState('');
   const [reason, setReason] = useState('');
   const [issuing, setIssuing] = useState(false);
+  const [searchingUser, setSearchingUser] = useState(false);
+  const [foundUsers, setFoundUsers] = useState<Array<{ id: string; username: string; displayName?: string | null }>>([]);
+
+  const handleSearchUser = async () => {
+    const q = targetUserId.replace(/^@/, '').trim();
+    if (!q) return;
+    setSearchingUser(true);
+    try {
+      const res = await apiFetch(`/users/search?q=${encodeURIComponent(q)}`);
+      const list = Array.isArray(res) ? res : res?.data || [];
+      setFoundUsers(list);
+      if (list.length === 0) showToast('No se encontraron usuarios con esa búsqueda', 'info');
+    } catch {
+      showToast('Error al buscar usuario', 'error');
+    } finally {
+      setSearchingUser(false);
+    }
+  };
 
   const fetchWarnings = async (p = 1) => {
     setLoading(true);
@@ -71,6 +89,7 @@ export default function AdminWarningsPage() {
       setShowIssueForm(false);
       setTargetUserId('');
       setReason('');
+      setFoundUsers([]);
       fetchWarnings(1);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Error al emitir advertencia', 'error');
@@ -105,14 +124,50 @@ export default function AdminWarningsPage() {
         <form onSubmit={handleIssueWarning} className="glass" style={{ padding: '24px', marginBottom: '24px', borderRadius: '16px' }}>
           <h3 style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '16px' }}>Emitir advertencia</h3>
           <div className="form-group">
-            <label className="form-label">ID del Usuario</label>
-            <input
-              className="input"
-              value={targetUserId}
-              onChange={e => setTargetUserId(e.target.value)}
-              placeholder="ID del usuario a advertir"
-              required
-            />
+            <label className="form-label">Usuario (@username o ID)</label>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <input
+                className="input"
+                value={targetUserId}
+                onChange={e => setTargetUserId(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleSearchUser(); } }}
+                placeholder="Busca por @usuario o escribe su ID..."
+                required
+                style={{ flex: 1 }}
+              />
+              <button
+                type="button"
+                className="btn"
+                onClick={handleSearchUser}
+                disabled={searchingUser || !targetUserId.trim()}
+                style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.16)', color: '#fff' }}
+              >
+                {searchingUser ? 'Buscando...' : 'Buscar'}
+              </button>
+            </div>
+            {foundUsers.length > 0 && (
+              <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '160px', overflowY: 'auto', background: '#050505', border: '1px solid #262626', borderRadius: '6px', padding: '6px' }}>
+                {foundUsers.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => { setTargetUserId(`@${u.username}`); setFoundUsers([]); }}
+                    style={{
+                      textAlign: 'left',
+                      padding: '6px 10px',
+                      borderRadius: '4px',
+                      background: 'rgba(255,255,255,0.04)',
+                      border: '1px solid rgba(255,255,255,0.08)',
+                      color: '#fff',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <strong>@{u.username}</strong>{u.displayName ? ` (${u.displayName})` : ''}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="form-group">
             <label className="form-label">Razón</label>

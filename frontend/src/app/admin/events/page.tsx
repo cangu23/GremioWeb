@@ -4,7 +4,9 @@ export const dynamic = 'force-dynamic';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
 import { useToast } from '@/lib/ToastContext';
+import { isAdminRole } from '@gremio-estelar/shared';
 
 interface AdminEvent {
   id: string;
@@ -25,6 +27,8 @@ interface AdminEventsResponse {
 }
 
 export default function AdminEventsPage() {
+  const { user } = useAuth();
+  const canAdmin = isAdminRole(user?.role);
   const { showToast } = useToast();
   const [data, setData] = useState<AdminEventsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -164,16 +168,20 @@ export default function AdminEventsPage() {
                         </td>
                         <td style={{ padding: '12px 16px', color: 'var(--text-muted)', fontSize: '0.9rem' }}>{event._count?.attendees || 0}</td>
                         <td style={{ padding: '12px 16px' }}>
-                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                            <button onClick={() => openEdit(event)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(138,43,226,0.2)', color: '#8a2be2', border: '1px solid rgba(138,43,226,0.3)' }}>Editar</button>
-                            <button onClick={() => toggleFeatured(event.id, event.isFeatured)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(255,0,127,0.2)', color: '#ff007f', border: '1px solid rgba(255,0,127,0.3)' }}>
-                              {event.isFeatured ? 'Quitar destacado' : 'Destacar'}
-                            </button>
-                            {event.status !== 'CANCELLED' && (
-                              <button onClick={() => cancelEvent(event.id)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(255,152,0,0.2)', color: '#ff9800', border: '1px solid rgba(255,152,0,0.3)' }}>Cancelar</button>
-                            )}
-                            <button onClick={() => deleteEvent(event.id)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(244,67,54,0.2)', color: '#f44336', border: '1px solid rgba(244,67,54,0.3)' }}>Eliminar</button>
-                          </div>
+                          {canAdmin ? (
+                            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                              <button onClick={() => openEdit(event)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(138,43,226,0.2)', color: '#8a2be2', border: '1px solid rgba(138,43,226,0.3)' }}>Editar</button>
+                              <button onClick={() => toggleFeatured(event.id, event.isFeatured)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(255,0,127,0.2)', color: '#ff007f', border: '1px solid rgba(255,0,127,0.3)' }}>
+                                {event.isFeatured ? 'Quitar destacado' : 'Destacar'}
+                              </button>
+                              {event.status !== 'CANCELLED' && (
+                                <button onClick={() => cancelEvent(event.id)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(255,152,0,0.2)', color: '#ff9800', border: '1px solid rgba(255,152,0,0.3)' }}>Cancelar</button>
+                              )}
+                              <button onClick={() => deleteEvent(event.id)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(244,67,54,0.2)', color: '#f44336', border: '1px solid rgba(244,67,54,0.3)' }}>Eliminar</button>
+                            </div>
+                          ) : (
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Solo lectura</span>
+                          )}
                         </td>
                       </tr>
                     );

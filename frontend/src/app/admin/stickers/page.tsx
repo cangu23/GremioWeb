@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { useRouter } from 'next/navigation';
 import { useSocketMedia } from '@/lib/hooks/useSocketMedia';
 import { refreshStickersCache } from '@/lib/content-renderer';
-import { hasAnyRole } from '@gremio-estelar/shared';
+import { isAdminRole } from '@gremio-estelar/shared';
 
 interface Sticker {
   id: string;
@@ -97,7 +97,7 @@ export default function StickersAdminPage() {
       router.push('/login');
       return;
     }
-    if (!isLoading && !hasAnyRole(user?.role, ['ADMIN', 'MODERATOR', 'STAFF', 'MOD', 'OWNER'])) {
+    if (!isLoading && !isAdminRole(user?.role)) {
       router.push('/');
       return;
     }
@@ -125,7 +125,7 @@ export default function StickersAdminPage() {
   };
 
   useEffect(() => {
-    if (hasAnyRole(user?.role, ['ADMIN', 'MODERATOR', 'STAFF', 'MOD', 'OWNER'])) {
+    if (isAdminRole(user?.role)) {
       loadStickers();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -254,7 +254,7 @@ export default function StickersAdminPage() {
       </div>
     );
   }
-  if (!user || !hasAnyRole(user.role, ['ADMIN', 'MODERATOR', 'STAFF', 'MOD', 'OWNER'])) return null;
+  if (!user || !isAdminRole(user.role)) return null;
 
   return (
     <div style={{ maxWidth: '1200px', margin: '0 auto', paddingBottom: '60px' }}>

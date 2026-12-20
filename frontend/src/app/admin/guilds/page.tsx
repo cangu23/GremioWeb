@@ -4,7 +4,9 @@ export const dynamic = 'force-dynamic';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
 import { useToast } from '@/lib/ToastContext';
+import { isAdminRole } from '@gremio-estelar/shared';
 
 interface AdminGuild {
   id: string;
@@ -32,6 +34,8 @@ interface AdminGuildsResponse {
 }
 
 export default function AdminGuildsPage() {
+  const { user } = useAuth();
+  const canAdmin = isAdminRole(user?.role);
   const { showToast } = useToast();
   const [data, setData] = useState<AdminGuildsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -146,12 +150,18 @@ export default function AdminGuildsPage() {
                       </td>
                       <td style={{ padding: '12px 16px' }}>
                         <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                          <button onClick={() => openEdit(guild)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(138,43,226,0.2)', color: '#8a2be2', border: '1px solid rgba(138,43,226,0.3)' }}>Editar</button>
+                          {canAdmin && (
+                            <button onClick={() => openEdit(guild)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(138,43,226,0.2)', color: '#8a2be2', border: '1px solid rgba(138,43,226,0.3)' }}>Editar</button>
+                          )}
                           <button onClick={() => openDetail(guild.id)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(33,150,243,0.2)', color: '#2196f3', border: '1px solid rgba(33,150,243,0.3)' }}>Miembros</button>
-                          <button onClick={() => toggleSuspended(guild.id, guild.isSuspended)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: guild.isSuspended ? 'rgba(0,230,118,0.2)' : 'rgba(255,152,0,0.2)', color: guild.isSuspended ? '#00e676' : '#ff9800', border: `1px solid ${guild.isSuspended ? '#00e67633' : '#ff980033'}` }}>
-                            {guild.isSuspended ? 'Restaurar' : 'Suspender'}
-                          </button>
-                          <button onClick={() => deleteGuild(guild.id)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(244,67,54,0.2)', color: '#f44336', border: '1px solid rgba(244,67,54,0.3)' }}>Eliminar</button>
+                          {canAdmin && (
+                            <>
+                              <button onClick={() => toggleSuspended(guild.id, guild.isSuspended)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: guild.isSuspended ? 'rgba(0,230,118,0.2)' : 'rgba(255,152,0,0.2)', color: guild.isSuspended ? '#00e676' : '#ff9800', border: `1px solid ${guild.isSuspended ? '#00e67633' : '#ff980033'}` }}>
+                                {guild.isSuspended ? 'Restaurar' : 'Suspender'}
+                              </button>
+                              <button onClick={() => deleteGuild(guild.id)} className="btn" style={{ padding: '4px 10px', fontSize: '0.75rem', background: 'rgba(244,67,54,0.2)', color: '#f44336', border: '1px solid rgba(244,67,54,0.3)' }}>Eliminar</button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>

@@ -94,6 +94,19 @@ export default function ProfessionsBuilderPage() {
         </button>
       </div>
 
+      {/* Notice Banner */}
+      <div style={{
+        padding: '12px 16px',
+        borderRadius: '8px',
+        background: 'rgba(56, 189, 248, 0.1)',
+        border: '1px solid rgba(56, 189, 248, 0.35)',
+        color: '#bae6fd',
+        fontSize: '0.8rem',
+        lineHeight: 1.5,
+      }}>
+        Esta página guarda únicamente metadatos de referencia y <strong>no modifica</strong> los roles ni rutas activas del servidor en producción.
+      </div>
+
       {/* Grid of Professions */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '18px' }}>
         {professions.map((prof) => (

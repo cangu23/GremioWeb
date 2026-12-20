@@ -1,5 +1,8 @@
 import { Router, Request, Response } from 'express';
+import { Role } from '@gremio-estelar/shared';
 import prisma from '../../database/prisma';
+import { authenticate } from '../auth/authenticate';
+import { authorize } from '../auth/authorize';
 import { getBotSentinelStatus, runBotSentinelCycle } from '../../services/bot-sentinel.service';
 
 const router = Router();
@@ -46,8 +49,8 @@ router.get('/health/bots', (req: Request, res: Response) => {
   });
 });
 
-// Force immediate wakeup ping across all bots
-router.post('/health/bots/wakeup', async (req: Request, res: Response) => {
+// Force immediate wakeup ping across all bots (Admin only)
+router.post('/health/bots/wakeup', authenticate, authorize(Role.ADMIN), async (req: Request, res: Response) => {
   const bots = await runBotSentinelCycle();
   res.json({
     message: 'Ciclo de reactivación completado exitosamente.',

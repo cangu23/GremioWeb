@@ -55,6 +55,19 @@ export default function AdminSettingsPage() {
         </p>
       </div>
 
+      <div style={{
+        padding: '12px 16px',
+        borderRadius: '8px',
+        background: 'rgba(56, 189, 248, 0.1)',
+        border: '1px solid rgba(56, 189, 248, 0.35)',
+        color: '#bae6fd',
+        fontSize: '0.8rem',
+        lineHeight: 1.5,
+        maxWidth: '640px',
+      }}>
+        Estos campos guardan únicamente metadatos de referencia y <strong>no modifican</strong> el título, recompensas ni variables activas del servidor en producción.
+      </div>
+
       <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '640px' }}>
         
         {/* Section 1: General */}

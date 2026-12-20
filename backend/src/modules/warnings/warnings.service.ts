@@ -12,6 +12,11 @@ export const issueWarning = async (inputUserId: string, warnedById: string, reas
   if (!user) {
     user = await prisma.user.findUnique({ where: { username: cleanInput } });
   }
+  if (!user && prisma.user.findFirst) {
+    user = await prisma.user.findFirst({
+      where: { username: { equals: cleanInput, mode: 'insensitive' } },
+    });
+  }
   if (!user) throw new AppError('Usuario no encontrado. Ingresa un ID o nombre de usuario válido.', 404);
 
   if (isStaffRole(user.role)) {

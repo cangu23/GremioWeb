@@ -2,16 +2,20 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useAuth } from '@/lib/AuthContext';
+import { isAdminRole } from '@gremio-estelar/shared';
 
 export default function RequestsSubnav() {
   const pathname = usePathname();
+  const { user } = useAuth();
+  const canAdmin = isAdminRole(user?.role);
 
   const tabs = [
     { href: '/admin/applications', label: 'Postulaciones de Roles', icon: '★', activeColor: '#fbbf24' },
     { href: '/admin/vtuber-requests', label: 'Solicitudes VTuber', icon: '✦', activeColor: '#ec4899' },
     { href: '/admin/streamer-requests', label: 'Solicitudes Streamer', icon: '✦', activeColor: '#38bdf8' },
     { href: '/admin/pet-requests', label: 'Solicitudes Mascotas', icon: '✦', activeColor: '#ff9800' },
-    { href: '/admin/codes', label: 'Códigos de Activación', icon: '✦', activeColor: '#a78bfa' },
+    ...(canAdmin ? [{ href: '/admin/codes', label: 'Códigos de Activación', icon: '✦', activeColor: '#a78bfa' }] : []),
   ];
 
   return (

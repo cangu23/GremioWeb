@@ -105,12 +105,9 @@ const adminNavItems: AdminNavSection[] = [
   {
     section: 'Configuración & Roles',
     items: [
-      { href: '/admin/settings', label: 'Configuración Global', icon: 'settings', color: '#fbbf24', minAccess: 'ADMIN' },
       { href: '/admin/permissions', label: 'Matriz de Permisos', icon: 'matrix', color: '#00e5ff', minAccess: 'HELPER' },
-      { href: '/admin/roles', label: 'Constructor de Roles', icon: 'roles', color: '#ec4899', minAccess: 'ADMIN' },
       { href: '/admin/plans', label: 'Planes Premium', icon: 'plans', color: '#ffd700', minAccess: 'ADMIN' },
-      { href: '/admin/badges', label: 'Insignias (Badges)', icon: 'badges', color: '#a78bfa', minAccess: 'ADMIN' },
-      { href: '/admin/professions', label: 'Profesiones Base', icon: 'professions', color: '#38bdf8', minAccess: 'ADMIN' },
+      { href: '/admin/badges', label: 'Logros Manuales', icon: 'badges', color: '#a78bfa', minAccess: 'MOD' },
     ],
   },
 ];

@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
+import { isAdminRole, canModerateContent } from '@gremio-estelar/shared';
 import Link from 'next/link';
 
 interface DashboardStats {
@@ -98,6 +100,9 @@ const activityLabels: Record<string, string> = {
 };
 
 export default function AdminDashboardPage() {
+  const { user } = useAuth();
+  const canAdmin = isAdminRole(user?.role);
+  const canModerate = canModerateContent(user?.role);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
@@ -226,7 +231,7 @@ export default function AdminDashboardPage() {
             <div style={{ fontSize: '2rem', fontWeight: 800 }}>{stats!.pendingReports}</div>
           </Link>
         )}
-        {(stats?.pendingVtuberRequests ?? 0) > 0 && (
+        {canModerate && (stats?.pendingVtuberRequests ?? 0) > 0 && (
           <Link href="/admin/vtuber-requests" style={{
             flex: '1 1 200px', padding: '16px 20px', borderRadius: '4px',
             background: 'rgba(212, 175, 55, 0.1)', border: '1px solid #d4af37',
@@ -286,6 +291,7 @@ export default function AdminDashboardPage() {
                 </h3>
                 <span style={{ fontSize: '0.7rem', color: '#666' }}>Auto-reactivación 24/7 en Render</span>
               </div>
+              {canAdmin && (
               <button
                 onClick={handleWakeupBots}
                 disabled={wakingBots}
@@ -304,6 +310,7 @@ export default function AdminDashboardPage() {
               >
                 {wakingBots ? 'DESPERTANDO...' : 'REANIMAR'}
               </button>
+              )}
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -368,11 +375,11 @@ export default function AdminDashboardPage() {
             <h3 style={{ fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#666', marginBottom: '16px', fontWeight: 700 }}>Command Execution</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {[
-                { label: '>> GENERATE_CODE', href: '/admin/codes', color: '#00e5ff' },
-                { label: '>> CREATE_EVENT', href: '/events/create', color: '#00e5ff' },
-                { label: '>> VIEW_REPORTS', href: '/admin/reports', color: '#dc143c' },
-                { label: '>> VIEW_LOGS', href: '/admin/logs', color: '#a0a0a0' },
-              ].map(action => (
+                { label: '>> GENERATE_CODE', href: '/admin/codes', color: '#00e5ff', show: canAdmin },
+                { label: '>> CREATE_EVENT', href: '/events/create', color: '#00e5ff', show: canModerate },
+                { label: '>> VIEW_REPORTS', href: '/admin/reports', color: '#dc143c', show: true },
+                { label: '>> VIEW_LOGS', href: '/admin/logs', color: '#a0a0a0', show: canAdmin },
+              ].filter(a => a.show).map(action => (
                 <Link key={action.label} href={action.href} style={{
                   display: 'block', padding: '10px 16px', background: '#050505',
                   border: '1px solid #1a1a20', borderRadius: '2px', color: action.color,
@@ -384,7 +391,8 @@ export default function AdminDashboardPage() {
                   {action.label}
                 </Link>
               ))}
-              {/* Cleanup profiles button */}
+              {/* Cleanup profiles button (Admin Only) */}
+              {canAdmin && (
               <div style={{
                 marginTop: '12px', paddingTop: '12px',
                 borderTop: '1px solid #1a1a20',
@@ -427,10 +435,12 @@ export default function AdminDashboardPage() {
                   </div>
                 )}
               </div>
+              )}
             </div>
           </div>
 
           {/* Admin Grant Stardust (Infinite/Custom Admin Power) */}
+          {canAdmin && (
           <div style={{ background: '#0d0d12', border: '1px solid rgba(251, 191, 36, 0.4)', borderRadius: '4px', padding: '20px', boxShadow: '0 0 20px rgba(251, 191, 36, 0.1)' }}>
             <h3 style={{ fontSize: '0.82rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#fbbf24', marginBottom: '14px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
               👑 Otorgar Stardust ⭐ (ADMIN)
@@ -499,6 +509,7 @@ export default function AdminDashboardPage() {
               )}
             </form>
           </div>
+          )}
 
           {/* Growth / Roles */}
           <div style={{ background: '#0d0d12', border: '1px solid #1a1a20', borderRadius: '4px', padding: '20px' }}>
@@ -531,7 +542,9 @@ export default function AdminDashboardPage() {
         <div style={{ background: '#0d0d12', border: '1px solid #1a1a20', borderRadius: '4px', display: 'flex', flexDirection: 'column' }}>
           <div style={{ padding: '20px', borderBottom: '1px solid #1a1a20', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h3 style={{ fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#666', fontWeight: 700, margin: 0 }}>System Logs (Latest)</h3>
-            <Link href="/admin/logs" style={{ fontSize: '0.75rem', color: '#00e5ff', textDecoration: 'none', fontFamily: 'monospace' }}>[VIEW_ALL]</Link>
+            {canAdmin && (
+              <Link href="/admin/logs" style={{ fontSize: '0.75rem', color: '#00e5ff', textDecoration: 'none', fontFamily: 'monospace' }}>[VIEW_ALL]</Link>
+            )}
           </div>
           
           <div style={{ overflowX: 'auto', padding: '0 20px 20px 20px' }}>
