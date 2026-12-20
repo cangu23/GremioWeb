@@ -159,6 +159,7 @@ model User {
 
   @@index([username])
   @@index([xp])
+  @@index([status])
 }
 
 model RefreshToken {
@@ -170,6 +171,9 @@ model RefreshToken {
   expiresAt   DateTime
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model VTuberProfile {
@@ -206,7 +210,7 @@ model VTuberProfile {
   isHidden    Boolean  @default(false)  // Admin: hidden profile
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
-  user        User     @relation(fields: [userId], references: [id])
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId      String   @unique
 
   @@index([displayName])
@@ -249,7 +253,7 @@ model StreamerProfile {
   isHidden    Boolean  @default(false)  // Admin: hidden profile
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
-  user        User     @relation(fields: [userId], references: [id])
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId      String   @unique
 
   @@index([displayName])
@@ -369,6 +373,7 @@ model Comment {
 
   @@index([postId, createdAt])
   @@index([isHidden])
+  @@index([userId])
 }
 
 model Like {
@@ -516,6 +521,7 @@ model Guild {
   channels    GuildChannel[]
 
   @@index([name])
+  @@index([isSuspended])
 }
 
 model GuildChannel {
@@ -794,6 +800,9 @@ model DirectMessage {
 
   @@index([senderId, receiverId])
   @@index([receiverId, read])
+  @@index([senderId, receiverId, createdAt])
+  @@index([senderId, createdAt])
+  @@index([receiverId, createdAt])
 }
 
 // ========== PAYMENTS / MONETIZATION ==========
@@ -1023,6 +1032,8 @@ model PlatformSubscription {
   updatedAt        DateTime  @updatedAt
 
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, currentPeriodEnd])
 }
 
 model Title {
@@ -1098,6 +1109,9 @@ model SystemLog {
   message   String
   context   String?
   createdAt DateTime @default(now())
+
+  @@index([message, createdAt])
+  @@index([createdAt])
 }
 
 // ========== PET REQUESTS (Solicitudes de Mascotas) ==========
