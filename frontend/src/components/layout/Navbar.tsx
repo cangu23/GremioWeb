@@ -170,11 +170,16 @@ function useNavbarState(user: { id: string } | null, isLoading: boolean) {
       setUnreadCount(prev => prev + 1);
       const isPendingGift = Boolean(notif?.referenceId?.startsWith('GIFT_PENDING:'));
       if (isPendingGift) {
-        showToast('🎁 ¡Tienes un regalo de Polvo Estelar por abrir!', 'success');
+        showToast('¡Tienes un regalo de Polvo Estelar por abrir!', 'success', {
+          title: 'Regalo recibido',
+          href: '/notifications',
+        });
         return;
       }
-      const toastMsg = notif?.title || 'Nueva notificación';
-      showToast(toastMsg, 'success');
+      showToast(notif?.message || 'Tienes una nueva notificación.', 'info', {
+        title: notif?.title || 'Nueva notificación',
+        href: '/notifications',
+      });
       window.dispatchEvent(new CustomEvent('stardust:updated'));
       window.dispatchEvent(new CustomEvent('missions:updated'));
     };
@@ -250,10 +255,36 @@ function useNavbarState(user: { id: string } | null, isLoading: boolean) {
 // ==========================================================================
 // Global Search Modal
 // ==========================================================================
+const QUICK_ACCESS_LINKS = [
+  { label: 'Noticias & Novedades', href: '/news' },
+  { label: 'Estelar Forge (OBS)', href: '/estelar-forge' },
+  { label: 'VTubers', href: '/vtubers' },
+  { label: 'Streamers', href: '/streamers' },
+  { label: 'Eventos', href: '/events' },
+  { label: 'Gremios', href: '/guilds' },
+  { label: 'Clasificación', href: '/leaderboard' },
+  { label: 'Premium', href: '/premium' },
+  { label: 'Pase Estelar', href: '/pass' },
+  { label: 'Tienda', href: '/shop' },
+  { label: 'Hoshizora Maid', href: '/hoshizora-maid' },
+];
+
+const PUBLIC_NAV_LINKS = [
+  { label: 'VTubers', href: '/vtubers' },
+  { label: 'Streamers', href: '/streamers' },
+  { label: 'Eventos', href: '/events' },
+  { label: 'Gremios', href: '/guilds' },
+  { label: 'Noticias', href: '/news' },
+  { label: 'Ranking', href: '/leaderboard' },
+  { label: 'Premium', href: '/premium' },
+];
+
 function SearchModal({ onClose }: { onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [results, setResults] = useState<{
     users: any[];
     guilds: any[];
@@ -265,6 +296,25 @@ function SearchModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query, results]);
+
+  const filteredQuickLinks = query.trim()
+    ? QUICK_ACCESS_LINKS.filter((item) =>
+        item.label.toLowerCase().includes(query.trim().toLowerCase()) ||
+        item.href.toLowerCase().includes(query.trim().toLowerCase())
+      )
+    : QUICK_ACCESS_LINKS;
+
+  const flatTargets: string[] = [
+    ...filteredQuickLinks.slice(0, query.trim() ? 4 : 11).map((item) => item.href),
+    ...results.users.map((u) => `/profile/${u.id}`),
+    ...results.guilds.map((g) => `/guilds/${g.id}`),
+    ...results.hashtags.map((h) => `/?tag=${encodeURIComponent(h.name)}`),
+    ...results.posts.map((p) => `/feed?post=${p.id}`),
+  ];
 
   useEffect(() => {
     if (!query.trim()) {
@@ -294,10 +344,28 @@ function SearchModal({ onClose }: { onClose: () => void }) {
   }, [query]);
 
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (flatTargets.length === 0) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveIndex((prev) => (prev + 1) % flatTargets.length);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveIndex((prev) => (prev - 1 + flatTargets.length) % flatTargets.length);
+      } else if (e.key === 'Enter' && flatTargets[activeIndex]) {
+        e.preventDefault();
+        const dest = flatTargets[activeIndex];
+        onClose();
+        router.push(dest);
+      }
+    };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [onClose]);
+  }, [onClose, flatTargets, activeIndex, router]);
 
   const totalResults =
     results.users.length +
@@ -354,30 +422,30 @@ function SearchModal({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        {!searching && query.trim() && totalResults === 0 && (
+        {!searching && query.trim() && totalResults === 0 && filteredQuickLinks.length === 0 && (
           <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
             No se encontraron resultados para &quot;{query}&quot;
           </div>
         )}
 
-        {!searching && !query.trim() && (
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', padding: '8px 0', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <span>Accesos rápidos:</span>
-            {[
-              { label: 'Noticias & Novedades', href: '/news' },
-              { label: '✦ Estelar Forge (OBS)', href: '/estelar-forge' },
-              { label: 'VTubers', href: '/vtubers' },
-              { label: 'Streamers', href: '/streamers' },
-              { label: 'Eventos', href: '/events' },
-              { label: 'Gremios', href: '/guilds' },
-              { label: 'Pase Estelar', href: '/pass' },
-              { label: 'Observatorio Estelar', href: '/shop' },
-              { label: 'Hoshizora Maid', href: '/hoshizora-maid' },
-            ].map(q => (
-              <Link key={q.label} href={q.href} onClick={onClose} style={{
-                padding: '2px 10px', borderRadius: '12px', background: 'rgba(255,255,255,0.04)',
-                color: 'var(--text-muted)', fontSize: '0.78rem', textDecoration: 'none',
-              }}>
+        {filteredQuickLinks.length > 0 && (
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', padding: '6px 0 10px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <span>{query.trim() ? 'Secciones:' : 'Accesos rápidos:'}</span>
+            {filteredQuickLinks.slice(0, query.trim() ? 4 : 11).map((q, idx) => (
+              <Link
+                key={q.href}
+                href={q.href}
+                onClick={onClose}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '12px',
+                  background: activeIndex === idx ? 'rgba(139,92,246,0.28)' : 'rgba(255,255,255,0.05)',
+                  border: activeIndex === idx ? '1px solid rgba(167,139,250,0.6)' : '1px solid transparent',
+                  color: activeIndex === idx ? '#fff' : 'var(--text-secondary)',
+                  fontSize: '0.78rem',
+                  textDecoration: 'none',
+                }}
+              >
                 {q.label}
               </Link>
             ))}
@@ -485,6 +553,20 @@ function SearchModal({ onClose }: { onClose: () => void }) {
             )}
           </div>
         )}
+        <div style={{
+          marginTop: '10px',
+          paddingTop: '8px',
+          borderTop: '1px solid rgba(255,255,255,0.06)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          gap: '8px',
+          flexWrap: 'wrap',
+          fontSize: '0.7rem',
+          color: 'var(--text-muted)',
+        }}>
+          <span>↑↓ navegar · Enter abrir · Esc cerrar</span>
+          <span>Atajo: Ctrl+K o /</span>
+        </div>
       </div>
     </div>
   );
@@ -1401,18 +1483,36 @@ function AuthNav({
   if (isMobile) {
     return (
       <>
+        {PUBLIC_NAV_LINKS.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={closeMenu}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '10px',
+              padding: '10px 12px', minHeight: '44px', boxSizing: 'border-box',
+              borderRadius: '8px', textDecoration: 'none',
+              color: 'var(--text-primary)', fontSize: '0.88rem', fontWeight: 500,
+            }}
+          >
+            <span>{item.label}</span>
+          </Link>
+        ))}
+        <div style={{ height: '1px', background: 'var(--glass-border)', margin: '6px 0' }} />
         <button onClick={() => { onOpenSearch(); closeMenu?.(); }} style={{
           display: 'flex', alignItems: 'center', gap: '10px', width: '100%',
-          padding: '10px 12px', borderRadius: '8px', border: 'none',
-          background: 'transparent', color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 500, cursor: 'pointer',
+          padding: '10px 12px', minHeight: '44px', boxSizing: 'border-box',
+          borderRadius: '8px', border: 'none',
+          background: 'transparent', color: 'var(--text-secondary)', fontSize: '0.88rem', fontWeight: 500, cursor: 'pointer',
         }}>
           <span style={{ display: 'inline-flex' }}>{Icons.search}</span>
           <span>Buscar</span>
         </button>
         <button type="button" onClick={() => toggleTheme()} style={{
           display: 'flex', alignItems: 'center', gap: '10px', width: '100%',
-          padding: '10px 12px', borderRadius: '8px', border: 'none',
-          background: 'transparent', color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 500, cursor: 'pointer',
+          padding: '10px 12px', minHeight: '44px', boxSizing: 'border-box',
+          borderRadius: '8px', border: 'none',
+          background: 'transparent', color: 'var(--text-secondary)', fontSize: '0.88rem', fontWeight: 500, cursor: 'pointer',
         }}>
           <span style={{ display: 'inline-flex', width: '20px', justifyContent: 'center' }}>
             {theme === 'dark' ? '☀️' : '🌙'}
@@ -1421,19 +1521,22 @@ function AuthNav({
         </button>
         <Link href="/login" onClick={closeMenu} style={{
           display: 'flex', alignItems: 'center', gap: '10px',
-          padding: '10px 12px', borderRadius: '8px', textDecoration: 'none',
-          color: 'var(--text)', fontSize: '0.85rem', fontWeight: 500,
+          padding: '10px 12px', minHeight: '44px', boxSizing: 'border-box',
+          borderRadius: '8px', textDecoration: 'none',
+          color: 'var(--text-primary)', fontSize: '0.88rem', fontWeight: 600,
+          border: '1px solid rgba(255,255,255,0.12)', marginTop: '4px',
         }}>
           <span style={{ display: 'inline-flex', width: '20px', justifyContent: 'center' }}><Key size={18} /></span>
           <span>Iniciar Sesión</span>
         </Link>
         <Link href="/register" onClick={closeMenu} style={{
           display: 'flex', alignItems: 'center', gap: '10px',
-          padding: '10px 12px', borderRadius: '8px', textDecoration: 'none',
-          color: 'var(--primary)', fontSize: '0.85rem', fontWeight: 600,
-          background: 'var(--primary-subtle)',
+          padding: '10px 12px', minHeight: '44px', boxSizing: 'border-box',
+          borderRadius: '8px', textDecoration: 'none',
+          color: '#fff', fontSize: '0.88rem', fontWeight: 700,
+          background: 'var(--primary)', marginTop: '4px',
         }}>
-          <span style={{ display: 'inline-flex', width: '20px', justifyContent: 'center' }}><Sparkles size={18} color="var(--primary)" /></span>
+          <span style={{ display: 'inline-flex', width: '20px', justifyContent: 'center' }}><Sparkles size={18} color="#fff" /></span>
           <span>Unirse al Gremio</span>
         </Link>
       </>
@@ -1442,32 +1545,60 @@ function AuthNav({
 
   return (
     <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginRight: '6px' }}>
+        {PUBLIC_NAV_LINKS.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={closeMenu}
+            style={{
+              color: item.href === '/premium' ? '#fbbf24' : 'var(--text-secondary)',
+              fontSize: '0.8rem',
+              fontWeight: item.href === '/premium' ? 700 : 500,
+              textDecoration: 'none',
+              padding: '6px 9px',
+              borderRadius: '6px',
+              whiteSpace: 'nowrap',
+              transition: 'all 0.15s ease',
+            }}
+            onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; e.currentTarget.style.color = item.href === '/premium' ? '#fde68a' : '#fff'; }}
+            onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = item.href === '/premium' ? '#fbbf24' : 'var(--text-secondary)'; }}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </div>
+
       <button onClick={onOpenSearch} style={{
-        padding: '7px', borderRadius: '8px', border: 'none',
-        background: 'transparent', color: 'var(--text-muted)',
-        cursor: 'pointer', display: 'inline-flex', transition: 'all 0.15s',
+        padding: '6px 10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)',
+        background: 'rgba(255,255,255,0.04)', color: 'var(--text-secondary)',
+        cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px',
+        fontSize: '0.75rem', transition: 'all 0.15s',
       }}
-        onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = 'var(--text)'; }}
-        onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)'; }}
-        title="Buscar"
+        onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.08)'; e.currentTarget.style.color = '#fff'; }}
+        onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+        title="Buscar (Ctrl+K o /)"
       >
         {Icons.search}
+        <span style={{ opacity: 0.75, fontSize: '0.7rem' }}>Ctrl+K</span>
       </button>
 
       <div style={{ width: '1px', height: '20px', background: 'var(--glass-border)', margin: '0 8px' }} />
 
       <Link href="/login" style={{
-        color: 'var(--text-muted)', fontSize: '0.82rem', fontWeight: 500,
-        textDecoration: 'none', padding: '6px 12px', borderRadius: '6px', transition: 'all 0.2s ease',
+        color: 'var(--text-primary)', fontSize: '0.82rem', fontWeight: 600,
+        textDecoration: 'none', padding: '6px 12px', borderRadius: '6px',
+        border: '1px solid rgba(255,255,255,0.14)', transition: 'all 0.2s ease',
+        whiteSpace: 'nowrap',
       }} onClick={closeMenu}
-        onMouseEnter={e => { e.currentTarget.style.color = 'var(--text-primary)'; e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; }}
-        onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'transparent'; }}>
+        onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.08)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.28)'; }}
+        onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.14)'; }}>
         Iniciar Sesión
       </Link>
       <Link href="/register" style={{
-        padding: '6px 16px', fontSize: '0.82rem', fontWeight: 600,
+        padding: '6px 16px', fontSize: '0.82rem', fontWeight: 700,
         borderRadius: '6px', background: 'var(--primary)', color: '#fff', textDecoration: 'none',
-        transition: 'all 0.2s ease',
+        transition: 'all 0.2s ease', whiteSpace: 'nowrap',
       }} onClick={closeMenu}
         onMouseEnter={e => { e.currentTarget.style.background = 'var(--primary-hover)'; e.currentTarget.style.boxShadow = '0 2px 10px rgba(139,92,246,0.3)'; }}
         onMouseLeave={e => { e.currentTarget.style.background = 'var(--primary)'; e.currentTarget.style.boxShadow = 'none'; }}>
@@ -1516,8 +1647,13 @@ export default function Navbar() {
         setShowSearch(prev => !prev);
       }
     };
+    const handleOpenSearch = () => setShowSearch(true);
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('open-global-search', handleOpenSearch);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('open-global-search', handleOpenSearch);
+    };
   }, []);
 
   useEffect(() => {

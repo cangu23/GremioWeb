@@ -26,39 +26,39 @@ const statConfigs: StatDisplay[] = [
 
 function AnimatedNumber({ target, suffix }: { target: number; suffix: string }) {
   const [count, setCount] = useState(0);
+  const [inView, setInView] = useState(false);
   const [hasAnimated, setHasAnimated] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting && !hasAnimated) {
-          setHasAnimated(true);
-          if (target === 0) {
-            setCount(0);
-            return;
-          }
-          const duration = 2000;
-          const steps = 60;
-          const increment = target / steps;
-          let current = 0;
-          const interval = setInterval(() => {
-            current += increment;
-            if (current >= target) {
-              setCount(target);
-              clearInterval(interval);
-            } else {
-              setCount(Math.floor(current));
-            }
-          }, duration / steps);
-        }
+        if (entry.isIntersecting) setInView(true);
       },
-      { threshold: 0.5 }
+      { threshold: 0.25 }
     );
-
     if (ref.current) observer.observe(ref.current);
     return () => observer.disconnect();
-  }, [target, hasAnimated]);
+  }, []);
+
+  useEffect(() => {
+    if (!inView || hasAnimated || target <= 0) return;
+    setHasAnimated(true);
+    const duration = 1400;
+    const steps = 45;
+    const increment = target / steps;
+    let current = 0;
+    const interval = setInterval(() => {
+      current += increment;
+      if (current >= target) {
+        setCount(target);
+        clearInterval(interval);
+      } else {
+        setCount(Math.floor(current));
+      }
+    }, duration / steps);
+    return () => clearInterval(interval);
+  }, [inView, target, hasAnimated]);
 
   return <span ref={ref}>{count.toLocaleString()}{suffix}</span>;
 }

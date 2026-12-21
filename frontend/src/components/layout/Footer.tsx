@@ -68,7 +68,7 @@ export default function Footer() {
         background: 'linear-gradient(90deg, transparent, var(--primary), var(--secondary), transparent)',
       }} />
 
-      <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '0 24px' }}>
+      <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '0 24px 76px' }}>
 
         {/* Main footer grid */}
         <div style={{

@@ -26,6 +26,7 @@ import {
 import Link from 'next/link';
 import RoleBadge from '@/components/ui/RoleBadge';
 import ImageCropperModal from '@/components/ui/ImageCropperModal';
+import ProfileAudioUploader from '@/components/profile/ProfileAudioUploader';
 import { Kick } from '@/components/ui/Icons';
 import { getPlanAvatarBorder } from '@/lib/plan-avatar-border';
 
@@ -1413,6 +1414,14 @@ export default function CreatorProfileStudio({ mode }: CreatorProfileStudioProps
                   </div>
                 </div>
               )}
+
+              {/* 4b. CUSTOM PROFILE AMBIENT AUDIO */}
+              <ProfileAudioUploader
+                plan={user.plan}
+                role={user.role}
+                currentMusic={(user as any).profileMusic || null}
+                onSaved={() => {}}
+              />
 
               {/* 5. TAILORED PLAN BENEFITS & UPGRADE SHOWCASE */}
               {effectivePlan === 'STELLAR' ? (

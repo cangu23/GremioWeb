@@ -341,6 +341,7 @@ export default function AuthLayout({ activeTab }: AuthLayoutProps) {
 
       {/* 👑 BRAND HEADER (real logo, gold shimmer) */}
       <header
+        className="auth-brand-header"
         style={{
           position: 'absolute',
           top: '24px',

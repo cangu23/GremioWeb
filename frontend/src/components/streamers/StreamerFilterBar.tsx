@@ -48,12 +48,15 @@ export default function StreamerFilterBar({
         display: 'flex',
         flexDirection: 'column',
         gap: '16px',
+        width: '100%',
+        maxWidth: '100%',
+        boxSizing: 'border-box',
       }}
     >
       {/* Top Row: Search Input + Only Live Toggle */}
       <div style={{ display: 'flex', gap: '14px', alignItems: 'center', flexWrap: 'wrap' }}>
         {/* Search Bar */}
-        <div style={{ flex: 1, minWidth: '240px', position: 'relative' }}>
+        <div style={{ flex: 1, minWidth: 'min(100%, 220px)', position: 'relative' }}>
           <div style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}>
             <Search size={17} />
           </div>
@@ -135,7 +138,7 @@ export default function StreamerFilterBar({
 
       {/* Bottom Row: Category Tabs */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-        <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px', maxWidth: '100%' }} className="hide-scrollbar">
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', maxWidth: '100%', minWidth: 0, width: '100%' }}>
           {STREAMER_CATEGORIES.map(cat => {
             const isSelected = contentType === cat.id;
             return (

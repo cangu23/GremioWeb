@@ -145,4 +145,56 @@ describe('UserService.updateMe Benefit Enforcement', () => {
       updateMe('u1', { profileParticles: 'COSMIC' })
     ).resolves.toBeTruthy();
   });
+
+  it('rejects custom uploaded profile audio for FREE user', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'u1',
+      username: 'tester',
+      role: 'USER',
+      plan: 'FREE',
+      profileMusic: null,
+    });
+
+    await expect(
+      updateMe('u1', { profileMusic: '/uploads/audio/audio-u1-123.mp3' })
+    ).rejects.toThrow(/audio personalizado/i);
+  });
+
+  it('allows custom uploaded profile audio for ASTRO user and VTuber', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'u1',
+      username: 'tester',
+      role: 'USER',
+      plan: 'ASTRO',
+      profileMusic: null,
+    });
+    await expect(
+      updateMe('u1', { profileMusic: '/uploads/audio/audio-u1-123.mp3' })
+    ).resolves.toBeTruthy();
+
+    mockFindById.mockResolvedValue({
+      id: 'u2',
+      username: 'vt',
+      role: 'VTUBER',
+      plan: 'FREE',
+      profileMusic: null,
+    });
+    await expect(
+      updateMe('u2', { profileMusic: 'https://res.cloudinary.com/demo/video/upload/v1/gremio-estelar/profile-audio/clip.mp3' })
+    ).resolves.toBeTruthy();
+  });
+
+  it('rejects arbitrary external URL for profileMusic', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'u1',
+      username: 'tester',
+      role: 'VTUBER',
+      plan: 'FREE',
+      profileMusic: null,
+    });
+
+    await expect(
+      updateMe('u1', { profileMusic: 'https://evil.example.com/track.mp3' })
+    ).rejects.toThrow(/Spotify o audios cortos/i);
+  });
 });

@@ -26,11 +26,12 @@ import { SkeletonProfile } from '@/components/ui/Skeleton';
 import { getNoteBubbleStyle } from '@/components/ui/UserAvatar';
 import PetWidget from '@/components/ui/PetWidget';
 import ProfileMusicPlayer from '@/components/ui/ProfileMusicPlayer';
+import MemberIDCardModal, { canUseCustomIDCard } from '@/components/profile/MemberIDCardModal';
 import RoleBadge from '@/components/ui/RoleBadge';
 import { parseUserRoles, getPrimaryRole, planMeetsOrExceeds, getEffectivePlan, isNewUser, canUseBannerImage, canUseBannerGif, canUseProfileParticles, isAnimatedImageUrl } from '@gremio-estelar/shared';
 
-// ===== PROFILE MUSIC — TEMPORARILY DISABLED (flip to true to re-enable) =====
-const PROFILE_MUSIC_ENABLED = false;
+// ===== PROFILE MUSIC — ENABLED FOR PREMIUM / CREATORS / STAFF =====
+const PROFILE_MUSIC_ENABLED = true;
 
 interface SocialUser {
   id: string;
@@ -174,6 +175,7 @@ function ProfileContent() {
   const [galleryLightboxIndex, setGalleryLightboxIndex] = useState<number | null>(null);
   const [activeContentTab, setActiveContentTab] = useState<'posts' | 'gallery'>('posts');
   const [showNoteModal, setShowNoteModal] = useState(false);
+  const [showIDCard, setShowIDCard] = useState(false);
   const [equippedItems, setEquippedItems] = useState<any[]>([]);
   const [mounted, setMounted] = useState(false);
 
@@ -464,10 +466,11 @@ function ProfileContent() {
             <div style={{
               position: 'absolute', top: '20px', right: '20px', zIndex: 2,
               padding: '6px 14px', borderRadius: '20px',
-              background: 'rgba(0,212,255,0.15)',
+              background: 'rgba(10, 18, 32, 0.8)',
               backdropFilter: 'blur(10px)',
-              border: '1px solid rgba(0,212,255,0.3)',
-              fontSize: '0.8rem', fontWeight: 600, color: 'var(--accent)',
+              border: '1px solid rgba(56, 189, 248, 0.55)',
+              fontSize: '0.8rem', fontWeight: 700, color: '#7dd3fc',
+              boxShadow: '0 2px 10px rgba(0,0,0,0.45)',
               display: 'flex', alignItems: 'center', gap: '6px',
             }}>
               ✓ Verificado
@@ -1041,17 +1044,34 @@ function ProfileContent() {
               </Link>
             </>
           ) : (
-            <Link
-              href={editHref}
-              className="btn"
-              style={{
-                padding: '14px 36px', fontSize: '1rem', fontWeight: 700,
-                borderRadius: '14px',
-                background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
-              }}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="M15 5l4 4"/></svg> {editLabel}
-            </Link>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <Link
+                href={editHref}
+                className="btn"
+                style={{
+                  padding: '14px 36px', fontSize: '1rem', fontWeight: 700,
+                  borderRadius: '14px',
+                  background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="M15 5l4 4"/></svg> {editLabel}
+              </Link>
+              <button
+                type="button"
+                onClick={() => setShowIDCard(true)}
+                className="btn"
+                style={{
+                  padding: '14px 24px', fontSize: '0.95rem', fontWeight: 800,
+                  borderRadius: '14px',
+                  background: 'rgba(251,191,36,0.12)',
+                  border: '1.5px solid rgba(251,191,36,0.45)',
+                  color: '#fde68a',
+                  cursor: 'pointer',
+                }}
+              >
+                {canUseCustomIDCard(profile) ? 'Mi ID Card' : 'ID Card 🔒'}
+              </button>
+            </div>
           )}
         </div>
 
@@ -1833,8 +1853,9 @@ function ProfileContent() {
         }
       />
 
-      {/* ===== PROFILE MUSIC PLAYER WIDGET (DISABLED — PROFILE_MUSIC_ENABLED = false) ===== */}
+      {/* ===== PROFILE MUSIC PLAYER WIDGET ===== */}
       {PROFILE_MUSIC_ENABLED && <ProfileMusicPlayer musicUrl={profile?.profileMusic} displayName={displayName} />}
+      {isOwnProfile && <MemberIDCardModal isOpen={showIDCard} onClose={() => setShowIDCard(false)} user={profile} />}
     </>
   );
 }

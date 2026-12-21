@@ -20,6 +20,17 @@ export const isSpotifyUrl = (url?: string | null): boolean => {
   return WEB_URL_RE.test(trimmed) || URI_RE.test(trimmed);
 };
 
+const PROFILE_AUDIO_LOCAL_RE = /^\/uploads\/audio\/[a-zA-Z0-9._-]+\.(mp3|ogg|wav|m4a|webm)$/i;
+const PROFILE_AUDIO_CLOUDINARY_RE =
+  /^https:\/\/res\.cloudinary\.com\/[a-zA-Z0-9_-]+\/(?:video|raw)\/upload\/(?:v\d+\/)?[a-zA-Z0-9/_-]+\.(mp3|ogg|wav|m4a|webm)(\?[\s\S]*)?$/i;
+
+export const isProfileAudioUrl = (url?: string | null): boolean => {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (trimmed.includes('..')) return false;
+  return PROFILE_AUDIO_LOCAL_RE.test(trimmed) || PROFILE_AUDIO_CLOUDINARY_RE.test(trimmed);
+};
+
 /**
  * Converts any Spotify share URL / URI into an embeddable widget URL:
  *   https://open.spotify.com/track/{id}?si=...  -> https://open.spotify.com/embed/track/{id}
@@ -62,8 +73,8 @@ export const getSpotifyEmbedHeight = (embedUrl?: string | null): number => {
 // ── Premium eligibility ─────────────────────────────────────
 // Official plans (premium page): NOVA & STELLAR. Legacy plan
 // values (ESTELAR/PREMIUM/VIP) kept for backwards compatibility.
-const MUSIC_PLANS = ['NOVA', 'STELLAR', 'ESTELAR', 'PREMIUM', 'VIP'];
-const MUSIC_ROLES = ['VTUBER', 'STREAMER', 'MAID', 'ADMIN', 'MODERATOR'];
+const MUSIC_PLANS = ['ASTRO', 'NOVA', 'STELLAR', 'ESTELAR', 'PREMIUM', 'VIP'];
+const MUSIC_ROLES = ['VTUBER', 'STREAMER', 'MAID', 'ARTIST', 'CLIPPER', 'PARTNER', 'STAFF', 'MODERATOR', 'MOD', 'ADMIN', 'OWNER'];
 
 /**
  * Unified rule for who can set profile music. Mirrors the previous

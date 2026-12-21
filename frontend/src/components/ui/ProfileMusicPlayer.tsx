@@ -36,13 +36,19 @@ export default function ProfileMusicPlayer({ musicUrl, displayName }: ProfileMus
       <div style={{
         position: 'fixed',
         bottom: '24px',
-        left: '24px',
+        right: '24px',
         zIndex: 999,
         width: 'min(360px, calc(100vw - 40px))',
       }}>
         {/* Header pill — tap to expand/collapse */}
         <div
-          onClick={() => setSpotifyOpen(o => !o)}
+          onClick={() => {
+            setSpotifyOpen(o => {
+              const next = !o;
+              if (next) window.dispatchEvent(new Event('pause-global-music'));
+              return next;
+            });
+          }}
           role="button"
           aria-expanded={spotifyOpen}
           title={spotifyOpen ? 'Cerrar reproductor de Spotify' : 'Abrir reproductor de Spotify'}
@@ -148,6 +154,7 @@ export default function ProfileMusicPlayer({ musicUrl, displayName }: ProfileMus
         audioRef.current.pause();
         setIsPlaying(false);
       } else {
+        window.dispatchEvent(new Event('pause-global-music'));
         await audioRef.current.play();
         setIsPlaying(true);
         setError(false);
@@ -168,7 +175,7 @@ export default function ProfileMusicPlayer({ musicUrl, displayName }: ProfileMus
     <div style={{
       position: 'fixed',
       bottom: '24px',
-      left: '24px',
+      right: '24px',
       zIndex: 999,
       display: 'flex',
       alignItems: 'center',

@@ -8,7 +8,8 @@ import { optimizeImage, isAnimatedBuffer, CropOptions } from '../../lib/media-en
 import { ioContext } from '../../websocket/socket.server';
 import prisma from '../../database/prisma';
 import { PLATFORM_PLANS, getEffectivePlan } from '../subscriptions/platform-subscriptions.service';
-import { canUseBannerImage, canUseBannerGif, canUseAvatarGif } from '@gremio-estelar/shared';
+import { canUseBannerImage, canUseBannerGif, canUseAvatarGif, canUseProfileMusic } from '@gremio-estelar/shared';
+import cloudinary from '../../lib/cloudinary';
 
 // Allowed MIME types
 const ALLOWED_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -31,6 +32,47 @@ export const uploadImage = multer({
   fileFilter,
   limits: { fileSize: MAX_FILE_SIZE },
 }).single('image');
+
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/ogg',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/aac',
+  'audio/webm',
+]);
+const MAX_AUDIO_SIZE = 3 * 1024 * 1024; // 3 MB (clips cortos)
+
+export const uploadAudio = multer({
+  storage: memoryStorage,
+  fileFilter: (_req, file, cb) => {
+    if (ALLOWED_AUDIO_MIMES.has((file.mimetype || '').toLowerCase())) {
+      cb(null, true);
+    } else {
+      cb(new Error('Formato de audio no soportado. Usa MP3, OGG, WAV o M4A.'));
+    }
+  },
+  limits: { fileSize: MAX_AUDIO_SIZE },
+}).single('audio');
+
+function detectAudioExtension(buf: Buffer): 'mp3' | 'ogg' | 'wav' | 'm4a' | 'webm' | null {
+  if (buf.length < 12) return null;
+  // MP3 (ID3 tag or MPEG frame sync)
+  if (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) return 'mp3';
+  if (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) return 'mp3';
+  // OGG
+  if (buf.subarray(0, 4).toString('ascii') === 'OggS') return 'ogg';
+  // WAV (RIFF....WAVE)
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WAVE') return 'wav';
+  // M4A / MP4 (....ftyp)
+  if (buf.subarray(4, 8).toString('ascii') === 'ftyp') return 'm4a';
+  // WebM (EBML header)
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'webm';
+  return null;
+}
 
 // ─── Non-blocking optimization helpers ────────────────
 
@@ -464,5 +506,72 @@ export const handleProxyImage = async (req: Request, res: Response) => {
       status: 'error',
       message: err instanceof Error ? `Error al obtener la imagen: ${err.message}` : 'Error al obtener la imagen.',
     });
+  }
+};
+
+// Upload short profile ambient audio (Premium ASTRO+/NOVA/STELLAR, Creators & Staff only)
+export const handleUploadProfileAudio = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = (req as any).user;
+    if (!canUseProfileMusic(user?.plan, user?.role)) {
+      res.status(403).json({
+        status: 'error',
+        message: 'El audio personalizado de perfil es exclusivo de planes Premium (Astro o superior), Creadores y Staff.',
+      });
+      return;
+    }
+
+    if (!req.file || !req.file.buffer) {
+      res.status(400).json({ status: 'error', message: 'No se seleccionó ningún archivo de audio.' });
+      return;
+    }
+
+    const ext = detectAudioExtension(req.file.buffer);
+    if (!ext) {
+      res.status(400).json({ status: 'error', message: 'El archivo no parece un audio válido (usa MP3, OGG, WAV o M4A).' });
+      return;
+    }
+
+    const filename = `audio-${user.id}-${Date.now()}.${ext}`;
+    const hasCloudinary = Boolean(
+      process.env.CLOUDINARY_URL ||
+      (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET)
+    );
+
+    if (hasCloudinary) {
+      try {
+        const uploaded = await new Promise<{ secure_url?: string }>((resolve, reject) => {
+          const stream = cloudinary.uploader.upload_stream(
+            {
+              resource_type: 'video',
+              folder: 'gremio-estelar/profile-audio',
+              public_id: filename.replace(/\.[^.]+$/, ''),
+              format: ext,
+              overwrite: true,
+            },
+            (err, result) => {
+              if (err) reject(err);
+              else resolve(result || {});
+            }
+          );
+          stream.end(req.file!.buffer);
+        });
+        if (uploaded?.secure_url) {
+          res.json({ status: 'ok', url: uploaded.secure_url, filename });
+          return;
+        }
+      } catch (cloudErr) {
+        console.warn('[UploadAudio] Cloudinary fallback to local disk:', cloudErr);
+      }
+    }
+
+    const audioDir = path.join(__dirname, '..', '..', '..', 'uploads', 'audio');
+    if (!fs.existsSync(audioDir)) {
+      fs.mkdirSync(audioDir, { recursive: true });
+    }
+    fs.writeFileSync(path.join(audioDir, filename), req.file.buffer);
+    res.json({ status: 'ok', url: `/uploads/audio/${filename}`, filename });
+  } catch (err) {
+    next(err);
   }
 };

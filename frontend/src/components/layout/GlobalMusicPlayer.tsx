@@ -169,6 +169,19 @@ export default function GlobalMusicPlayer() {
     return () => cancelAnimationFrame(raf);
   }, [playing]);
 
+  // Pause global background audio when a profile custom audio/Spotify starts playing
+  useEffect(() => {
+    const handlePauseGlobal = () => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      fadeTo(0, 250);
+      setTimeout(() => audio.pause(), 280);
+      setPlaying(false);
+    };
+    window.addEventListener('pause-global-music', handlePauseGlobal);
+    return () => window.removeEventListener('pause-global-music', handlePauseGlobal);
+  }, []);
+
   if (!ready) return null;
 
   return (
@@ -185,7 +198,11 @@ export default function GlobalMusicPlayer() {
       aria-label={playing ? 'Silenciar música estelar' : 'Reproducir música estelar'}
       aria-pressed={playing}
       title={playing ? 'Silenciar música estelar' : 'Reproducir música estelar'}
-      className={isChatPage ? 'global-music-capsule global-music-capsule--chat' : 'global-music-capsule'}
+      className={[
+        'global-music-capsule',
+        isChatPage ? 'global-music-capsule--chat' : '',
+        isAuthPage ? 'global-music-capsule--auth' : '',
+      ].filter(Boolean).join(' ')}
       style={{
         position: 'fixed',
         top: isAuthPage ? '22px' : undefined,

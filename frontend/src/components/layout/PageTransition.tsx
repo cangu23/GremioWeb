@@ -9,14 +9,29 @@ export default function PageTransition({ children }: { children: React.ReactNode
 
   // Subtle content entrance (kept from the previous fade behavior)
   const [mounted, setMounted] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReducedMotion(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      setMounted(true);
+      return;
+    }
     setMounted(false);
     const timer = requestAnimationFrame(() => setMounted(true));
     return () => cancelAnimationFrame(timer);
-  }, [pathname]);
+  }, [pathname, reducedMotion]);
 
-  // ── Full-screen logo veil (Genshin-style page transition) ────────────
-  // 'hidden' → nothing; 'visible' → black + logo instantly; 'fading' → reveal
+  // ── Full-screen logo veil (snappy page transition) ────────────
+  // 'hidden' → nothing; 'visible' → black + logo; 'fading' → reveal
   const [overlayPhase, setOverlayPhase] = useState<'hidden' | 'visible' | 'fading'>('hidden');
   const prevPath = useRef(pathname);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -26,23 +41,24 @@ export default function PageTransition({ children }: { children: React.ReactNode
     if (prevPath.current === pathname) return;
     prevPath.current = pathname;
 
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setOverlayPhase('hidden');
+      return;
+    }
+
     timers.current.forEach(clearTimeout);
     timers.current = [];
 
-    // 1. Cover the viewport with black + logo BEFORE the browser paints the
-    //    new page, so the old page never flashes. The whoosh-in sweeps up
-    //    exactly as the veil appears (only when site audio is unmuted).
     setOverlayPhase('visible');
     playWhoosh('in');
 
-    // 2. Hold a beat, then fade out revealing the new page (soft whoosh-out).
     timers.current.push(
       setTimeout(() => {
         setOverlayPhase('fading');
         playWhoosh('out');
-      }, 560)
+      }, 300)
     );
-    timers.current.push(setTimeout(() => setOverlayPhase('hidden'), 1050));
+    timers.current.push(setTimeout(() => setOverlayPhase('hidden'), 620));
 
     return () => timers.current.forEach(clearTimeout);
   }, [pathname]);
@@ -66,7 +82,7 @@ export default function PageTransition({ children }: { children: React.ReactNode
             opacity: overlayPhase === 'visible' ? 1 : 0,
             transition:
               overlayPhase === 'fading'
-                ? 'opacity 0.45s cubic-bezier(0.4, 0, 0.2, 1)'
+                ? 'opacity 0.28s cubic-bezier(0.4, 0, 0.2, 1)'
                 : 'none',
             pointerEvents: overlayPhase === 'visible' ? 'auto' : 'none',
           }}
@@ -111,9 +127,11 @@ export default function PageTransition({ children }: { children: React.ReactNode
           internos (modales) del viewport; `translate` no lo crea. */}
       <div
         style={{
-          opacity: mounted ? 1 : 0,
-          translate: mounted ? 'none' : '0 10px',
-          transition: 'opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1), translate 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
+          opacity: mounted || reducedMotion ? 1 : 0,
+          translate: mounted || reducedMotion ? 'none' : '0 6px',
+          transition: reducedMotion
+            ? 'none'
+            : 'opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1), translate 0.28s cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >
         {children}

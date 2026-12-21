@@ -95,16 +95,27 @@ function LeaderboardContent() {
           Los creadores y aventureros con mayor nivel de experiencia y actividad en el Gremio
         </p>
       </div>
+      <style>{`
+        .leaderboard-podium .podium-second { order: 1; }
+        .leaderboard-podium .podium-first { order: 2; }
+        .leaderboard-podium .podium-third { order: 3; }
+        @media (max-width: 768px) {
+          .leaderboard-podium { grid-template-columns: 1fr !important; }
+          .leaderboard-podium .podium-first { order: 1; }
+          .leaderboard-podium .podium-second { order: 2; }
+          .leaderboard-podium .podium-third { order: 3; }
+        }
+      `}</style>
 
       {/* Top 3 Podium */}
       {top3.length > 0 && (
-        <div style={{
-          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px',
+        <div className="leaderboard-podium" style={{
+          display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '16px',
           marginBottom: '32px', alignItems: 'flex-end'
         }}>
           {/* #2 Silver */}
           {second && (
-            <div className="glass" style={{
+            <div className="glass podium-second" style={{
               padding: '20px', borderRadius: '16px', textAlign: 'center', position: 'relative',
               border: '1px solid rgba(192, 192, 192, 0.4)', background: 'linear-gradient(180deg, rgba(192,192,192,0.1), rgba(255,255,255,0.02))'
             }}>
@@ -136,7 +147,7 @@ function LeaderboardContent() {
 
           {/* #1 Gold */}
           {first && (
-            <div className="glass" style={{
+            <div className="glass podium-first" style={{
               padding: '24px 20px', borderRadius: '20px', textAlign: 'center', position: 'relative',
               border: '2px solid rgba(251, 191, 36, 0.6)', background: 'linear-gradient(180deg, rgba(251,191,36,0.18), rgba(255,255,255,0.03))',
               boxShadow: '0 0 30px rgba(251,191,36,0.25)'
@@ -169,7 +180,7 @@ function LeaderboardContent() {
 
           {/* #3 Bronze */}
           {third && (
-            <div className="glass" style={{
+            <div className="glass podium-third" style={{
               padding: '20px', borderRadius: '16px', textAlign: 'center', position: 'relative',
               border: '1px solid rgba(205, 127, 50, 0.4)', background: 'linear-gradient(180deg, rgba(205,127,50,0.1), rgba(255,255,255,0.02))'
             }}>

@@ -151,16 +151,17 @@ export default function PremiumPage() {
 
   return (
     <ClientOnly>
-      <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '32px 16px', color: '#fff' }}>
+      <div style={{ maxWidth: '1200px', width: '100%', boxSizing: 'border-box', overflowX: 'clip', margin: '0 auto', padding: '32px 16px', color: '#fff' }}>
         {/* HERO BANNER */}
         <div style={{
           textAlign: 'center',
-          padding: '48px 24px',
+          padding: 'clamp(24px, 5vw, 48px) clamp(16px, 4vw, 24px)',
           borderRadius: '24px',
           background: 'radial-gradient(circle at 50% 30%, rgba(138, 43, 226, 0.25) 0%, rgba(10, 5, 25, 0.9) 70%)',
           border: '1px solid rgba(255, 255, 255, 0.12)',
           marginBottom: '48px',
           boxShadow: '0 20px 40px rgba(0,0,0,0.5)',
+          boxSizing: 'border-box',
         }}>
           <div style={{
             display: 'inline-flex',
@@ -178,18 +179,19 @@ export default function PremiumPage() {
             <span>MEMBRESÍAS DE PLATAFORMA</span>
           </div>
           <h1 style={{
-            fontSize: '2.8rem',
+            fontSize: 'clamp(1.75rem, 6vw, 2.8rem)',
             fontWeight: 900,
             marginBottom: '16px',
             background: 'linear-gradient(135deg, #fff 30%, #c084fc 70%, #fbbf24 100%)',
             WebkitBackgroundClip: 'text',
             WebkitTextFillColor: 'transparent',
             letterSpacing: '-1px',
+            overflowWrap: 'break-word',
           }}>
             Potencia tu Experiencia en Gremio Estelar
           </h1>
           <p style={{
-            fontSize: '1.1rem',
+            fontSize: 'clamp(0.95rem, 2.8vw, 1.1rem)',
             color: 'var(--text-muted, #a1a1aa)',
             maxWidth: '640px',
             margin: '0 auto 24px',
@@ -235,7 +237,7 @@ export default function PremiumPage() {
           justifyContent: 'space-between',
           marginBottom: '32px',
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flex: '1', minWidth: '280px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flex: '1 1 240px', minWidth: 0 }}>
             <div style={{
               width: '56px', height: '56px', borderRadius: '50%', flexShrink: 0,
               background: 'radial-gradient(circle at 30% 30%, #1d9bf0, #0b6bc0)',
@@ -289,9 +291,10 @@ export default function PremiumPage() {
                     background: 'rgba(255, 94, 91, 0.12)',
                     color: '#fff', fontWeight: 800, fontSize: '0.9rem',
                     textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px',
+                    minHeight: '44px', boxSizing: 'border-box',
                   }}
                 >
-                  ☕ Ko-fi
+                  ☕ Pagar con Ko-fi / Tarjeta
                 </a>
               </>
             )}
@@ -322,7 +325,7 @@ export default function PremiumPage() {
         {/* PLAN CARDS GRID */}
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))',
           gap: '24px',
           marginBottom: '64px',
         }}>
@@ -468,12 +471,14 @@ export default function PremiumPage() {
           background: 'rgba(255,255,255,0.02)',
           border: '1px solid rgba(255,255,255,0.08)',
           borderRadius: '20px',
-          padding: '32px',
+          padding: 'clamp(16px, 4vw, 32px)',
+          maxWidth: '100%',
+          boxSizing: 'border-box',
         }}>
           <h2 style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '24px', textAlign: 'center' }}>
             Comparativa Completa de Beneficios
           </h2>
-          <div style={{ overflowX: 'auto' }}>
+          <div style={{ width: '100%', maxWidth: '100%', overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.1)' }}>

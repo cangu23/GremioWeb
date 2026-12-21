@@ -13,6 +13,7 @@ import RecentActivity from '@/components/landing/RecentActivity';
 import UserAvatar from '@/components/ui/UserAvatar';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import CreatorEarningsCard from '@/components/creators/CreatorEarningsCard';
+import MemberIDCardModal, { canUseCustomIDCard } from '@/components/profile/MemberIDCardModal';
 import { hasAnyRole } from '@gremio-estelar/shared';
 
 interface GamificationData {
@@ -89,6 +90,7 @@ function DashboardContent() {
   const [redeeming, setRedeeming] = useState(false);
   const [redeemResult, setRedeemResult] = useState<{ message: string; newRole: string; codeName: string } | null>(null);
   const [showVtuberWelcome, setShowVtuberWelcome] = useState(false);
+  const [showIDCard, setShowIDCard] = useState(false);
   const searchParams = useSearchParams();
 
   useEffect(() => {
@@ -284,8 +286,30 @@ function DashboardContent() {
                 : 'Panel de control'}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowIDCard(true)}
+            className="btn"
+            style={{
+              padding: '10px 16px',
+              borderRadius: '12px',
+              border: '1px solid rgba(251,191,36,0.45)',
+              background: 'rgba(251,191,36,0.12)',
+              color: '#fde68a',
+              fontSize: '0.84rem',
+              fontWeight: 800,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              flexShrink: 0,
+            }}
+          >
+            {canUseCustomIDCard(user) ? 'Mi ID Card' : 'ID Card 🔒'}
+          </button>
         </div>
       </div>
+      <MemberIDCardModal isOpen={showIDCard} onClose={() => setShowIDCard(false)} user={user} />
 
       {/* ===== CREATOR STUDIO (solo creadores) ===== */}
       {isCreator && (

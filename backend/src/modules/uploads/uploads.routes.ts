@@ -31,6 +31,9 @@ router.post('/pet', authenticate, UploadsController.uploadImage, UploadsControll
 // Upload general image / GIF (requires auth)
 router.post('/image', authenticate, UploadsController.uploadImage, UploadsController.handleUploadGeneralImage);
 
+// Upload short custom profile audio (Premium / Creators / Staff only, max 3MB)
+router.post('/profile-audio', authenticate, UploadsController.uploadAudio, UploadsController.handleUploadProfileAudio);
+
 // Authenticated SSRF-safe proxy to load remote avatars/banners into cropper canvas without CORS taint
 router.get('/proxy', authenticate, UploadsController.handleProxyImage);
 

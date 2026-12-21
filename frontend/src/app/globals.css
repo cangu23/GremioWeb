@@ -1727,6 +1727,23 @@ body {
     transform: scale(0.92);
     transform-origin: bottom left;
   }
+  .global-music-capsule--auth {
+    top: auto !important;
+    left: auto !important;
+    right: 12px !important;
+    bottom: 12px !important;
+    transform-origin: bottom right !important;
+  }
+  .auth-brand-header {
+    top: 14px !important;
+    left: 16px !important;
+  }
+  .auth-glass-card {
+    padding: 18px 18px 16px !important;
+  }
+  .btn, a.btn, .touch-target {
+    min-height: 44px;
+  }
 }
 
 

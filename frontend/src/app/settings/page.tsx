@@ -33,6 +33,7 @@ import {
 
 import RoleBadge from '@/components/ui/RoleBadge';
 import ImageCropperModal from '@/components/ui/ImageCropperModal';
+import ProfileAudioUploader from '@/components/profile/ProfileAudioUploader';
 import { normalizeUsername } from '@/lib/user-display';
 import { getPlanAvatarBorder } from '@/lib/plan-avatar-border';
 
@@ -1456,6 +1457,18 @@ function UserSettings() {
                   )}
                 </div>
               )}
+
+              <ProfileAudioUploader
+                plan={user.plan}
+                role={user.role}
+                currentMusic={(user as any).profileMusic || null}
+                onSaved={(url) => {
+                  try {
+                    const updated = { ...(user as any), profileMusic: url };
+                    localStorage.setItem('gremio_user', JSON.stringify(updated));
+                  } catch {}
+                }}
+              />
             </div>
           )}
 

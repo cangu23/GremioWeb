@@ -48,6 +48,98 @@ const CATEGORY_META: Record<string, { label: string; icon: string; bg: string; c
   PATCH_NOTES: { label: 'Notas de Parche', icon: '', bg: 'rgba(16, 185, 129, 0.2)', color: '#34D399' },
 };
 
+function isValidCoverUrl(url?: string | null): url is string {
+  if (!url) return false;
+  if (/discord\.com\/channels\//i.test(url)) return false;
+  return /^https?:\/\//i.test(url) || url.startsWith('/');
+}
+
+const COVER_GRADIENTS: Record<string, string> = {
+  PLATFORM: 'linear-gradient(135deg, #2e1065 0%, #0f172a 55%, #1e1b4b 100%)',
+  VTUBER: 'linear-gradient(135deg, #500724 0%, #1e1b4b 55%, #0f172a 100%)',
+  COMMUNITY: 'linear-gradient(135deg, #172554 0%, #0f172a 55%, #1e1b4b 100%)',
+  EVENT: 'linear-gradient(135deg, #451a03 0%, #1c1917 55%, #312e81 100%)',
+  PATCH_NOTES: 'linear-gradient(135deg, #064e3b 0%, #0f172a 55%, #2e1065 100%)',
+};
+
+function NewsCover({
+  coverImage,
+  category,
+  height,
+  minHeight,
+  children,
+}: {
+  coverImage: string | null;
+  category: string;
+  height?: string;
+  minHeight?: string;
+  children?: React.ReactNode;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const validSrc = isValidCoverUrl(coverImage) && !imgFailed ? coverImage : null;
+  const fallbackBg = COVER_GRADIENTS[category] || 'linear-gradient(135deg, #2e1065 0%, #0f172a 100%)';
+
+  return (
+    <div style={{
+      height,
+      minHeight,
+      background: fallbackBg,
+      position: 'relative',
+      overflow: 'hidden',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+    }}>
+      {validSrc ? (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src={validSrc}
+          alt=""
+          onError={() => setImgFailed(true)}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', position: 'absolute', inset: 0 }}
+        />
+      ) : (
+        <>
+          <div style={{
+            position: 'absolute',
+            inset: 0,
+            backgroundImage: 'radial-gradient(rgba(255,255,255,0.12) 1px, transparent 1px)',
+            backgroundSize: '22px 22px',
+            opacity: 0.35,
+          }} />
+          <div style={{
+            position: 'relative',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '10px',
+            padding: '24px',
+            textAlign: 'center',
+          }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logo.png"
+              alt="Gremio Estelar"
+              style={{ width: 'min(140px, 50%)', height: 'auto', opacity: 0.9, filter: 'drop-shadow(0 0 20px rgba(139,92,246,0.45))' }}
+            />
+            <span style={{
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              letterSpacing: '0.18em',
+              textTransform: 'uppercase',
+              color: CATEGORY_META[category]?.color || '#e2e8f0',
+              opacity: 0.9,
+            }}>
+              {CATEGORY_META[category]?.label || 'Gremio Estelar'}
+            </span>
+          </div>
+        </>
+      )}
+      {children}
+    </div>
+  );
+}
+
 function estimateReadingTime(content: string): string {
   const words = content.trim().split(/\s+/).length;
   const minutes = Math.max(1, Math.ceil(words / 180));
@@ -196,19 +288,14 @@ function NewsContent() {
           }}
         >
           {/* Cover image / gradient fallback */}
-          <div style={{
-            minHeight: '260px',
-            background: pinnedArticle.coverImage
-              ? `url(${pinnedArticle.coverImage}) center/cover no-repeat`
-              : 'linear-gradient(135deg, #4C1D95 0%, #1E1B4B 100%)',
-            position: 'relative',
-          }}>
+          <NewsCover coverImage={pinnedArticle.coverImage} category={pinnedArticle.category} minHeight="260px">
             <div style={{
               position: 'absolute',
               top: '16px',
               left: '16px',
               display: 'flex',
               gap: '8px',
+              zIndex: 2,
             }}>
               <span style={{
                 padding: '4px 12px',
@@ -233,7 +320,7 @@ function NewsContent() {
                 {CATEGORY_META[pinnedArticle.category]?.icon} {CATEGORY_META[pinnedArticle.category]?.label || pinnedArticle.category}
               </span>
             </div>
-          </div>
+          </NewsCover>
 
           {/* Details column */}
           <div style={{ padding: '28px 24px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
@@ -386,19 +473,14 @@ function NewsContent() {
                 }}
               >
                 {/* Cover Image */}
-                <div style={{
-                  height: '170px',
-                  background: item.coverImage
-                    ? `url(${item.coverImage}) center/cover no-repeat`
-                    : 'linear-gradient(135deg, rgba(139,92,246,0.3) 0%, rgba(15,23,42,0.8) 100%)',
-                  position: 'relative',
-                }}>
+                <NewsCover coverImage={item.coverImage} category={item.category} height="170px">
                   <div style={{
                     position: 'absolute',
                     top: '12px',
                     left: '12px',
                     display: 'flex',
                     gap: '6px',
+                    zIndex: 2,
                   }}>
                     {item.isPinned && (
                       <span style={{
@@ -424,7 +506,7 @@ function NewsContent() {
                       {meta.icon} {meta.label}
                     </span>
                   </div>
-                </div>
+                </NewsCover>
 
                 {/* Article Info */}
                 <div style={{ padding: '18px', display: 'flex', flexDirection: 'column', flex: 1 }}>

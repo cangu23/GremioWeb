@@ -22,7 +22,7 @@ import ProfileMusicPlayer from '@/components/ui/ProfileMusicPlayer';
 import { Star, Users, Heart, MessageCircle, Image as IconImage, BookOpen, Link2, Calendar, Globe, Twitch, Youtube, Twitter, Discord, Music, Sparkles, Telescope, Info, ZoomIn, Gamepad, Palette, Mic, Headphones, MessageSquare , Kick } from '@/components/ui/Icons';
 
 // ===== PROFILE MUSIC — TEMPORARILY DISABLED (flip to true to re-enable) =====
-const PROFILE_MUSIC_ENABLED = false;
+const PROFILE_MUSIC_ENABLED = true;
 
 /* ─────────── Types ─────────── */
 
@@ -559,10 +559,11 @@ function VtuberPublicProfile() {
             {vtuber?.isVerified && (
               <div style={{
                 padding: '6px 14px', borderRadius: '20px',
-                background: 'rgba(0,212,255,0.15)',
+                background: 'rgba(10, 18, 32, 0.8)',
                 backdropFilter: 'blur(10px)',
-                border: '1px solid rgba(0,212,255,0.3)',
-                fontSize: '0.8rem', fontWeight: 600, color: 'var(--accent)',
+                border: '1px solid rgba(56, 189, 248, 0.55)',
+                fontSize: '0.8rem', fontWeight: 700, color: '#7dd3fc',
+                boxShadow: '0 2px 10px rgba(0,0,0,0.45)',
                 display: 'flex', alignItems: 'center', gap: '6px',
               }}>
                 ✓ Verificado

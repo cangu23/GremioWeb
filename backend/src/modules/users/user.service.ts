@@ -7,6 +7,7 @@ import {
   UserProfile,
   canUseProfileMusic,
   isSpotifyUrl,
+  isProfileAudioUrl,
   attachVerified,
   isVerifiedEffective,
   isStaffRole,
@@ -101,20 +102,17 @@ export const updateMe = async (userId: string, payload: UpdateUserPayload): Prom
     }
   }
 
-  // Profile music: Spotify-only + premium enforcement (server-side).
-  // Unchanged values (whether legacy MP3/stream OR Spotify saved while the user
-  // had a plan) are always kept, so a user who lost their plan can still save
-  // the rest of their profile. Only NEW values are validated against format
-  // (Spotify-only) and eligibility (NOVA/STELLAR).
+  // Profile music: Spotify link OR uploaded short audio (Premium ASTRO+/NOVA/STELLAR, Creators & Staff).
+  // Unchanged legacy values are always kept so users can save the rest of their profile.
   if (payload.profileMusic !== undefined && payload.profileMusic) {
     const value = payload.profileMusic;
-    const isSpotify = isSpotifyUrl(value);
+    const isAllowedFormat = isSpotifyUrl(value) || isProfileAudioUrl(value);
     const isKeep = me.profileMusic === value;
-    if (!isSpotify && !isKeep) {
-      throw new AppError('Solo se permiten enlaces de Spotify (canción, álbum o playlist).', 400);
+    if (!isAllowedFormat && !isKeep) {
+      throw new AppError('Solo se permiten enlaces de Spotify o audios cortos subidos en Gremio Estelar (MP3/OGG/WAV/M4A).', 400);
     }
     if (!isKeep && !canUseProfileMusic(me.plan, me.role)) {
-      throw new AppError('La música en el perfil es exclusiva de los Planes Premium NOVA y STELLAR.', 403);
+      throw new AppError('El audio personalizado en el perfil es exclusivo de planes Premium (Astro o superior), Creadores y Staff.', 403);
     }
   }
 

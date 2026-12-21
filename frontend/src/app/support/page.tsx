@@ -136,7 +136,7 @@ function SupportContent() {
         style={{
           display: 'grid',
           gap: '24px',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
           marginBottom: '40px',
         }}
       >
@@ -340,7 +340,7 @@ function priceByKey(key: string): number {
 
 export default function SupportPage() {
   return (
-    <div className="container" style={{ paddingBottom: '40px', paddingTop: '20px', maxWidth: '900px' }}>
+    <div className="container" style={{ paddingBottom: '40px', paddingTop: '20px', maxWidth: '1080px' }}>
       <ClientOnly
         fallback={
           <div className="container" style={{ padding: '40px', textAlign: 'center' }}>
