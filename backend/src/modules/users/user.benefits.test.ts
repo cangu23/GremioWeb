@@ -197,4 +197,22 @@ describe('UserService.updateMe Benefit Enforcement', () => {
       updateMe('u1', { profileMusic: 'https://evil.example.com/track.mp3' })
     ).rejects.toThrow(/Spotify o audios cortos/i);
   });
+
+  it('allows custom #title= fragment on uploaded audio and Spotify links', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'u1',
+      username: 'tester',
+      role: 'VTUBER',
+      plan: 'FREE',
+      profileMusic: null,
+    });
+
+    await expect(
+      updateMe('u1', { profileMusic: '/uploads/audio/audio-u1-123.mp3#title=Intro%20Guren' })
+    ).resolves.toBeTruthy();
+
+    await expect(
+      updateMe('u1', { profileMusic: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC#title=Mi%20Tema' })
+    ).resolves.toBeTruthy();
+  });
 });

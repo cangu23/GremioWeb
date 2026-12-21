@@ -824,6 +824,14 @@ function ProfileContent() {
               </span>
             )}
           </div>
+
+          {PROFILE_MUSIC_ENABLED && (
+            <ProfileMusicPlayer
+              musicUrl={profile?.profileMusic}
+              displayName={displayName}
+              accentColor={themeColor}
+            />
+          )}
         </div>
 
         {/* ===== STATS ROW (CLEAN & FRAMELESS) ===== */}
@@ -1853,8 +1861,6 @@ function ProfileContent() {
         }
       />
 
-      {/* ===== PROFILE MUSIC PLAYER WIDGET ===== */}
-      {PROFILE_MUSIC_ENABLED && <ProfileMusicPlayer musicUrl={profile?.profileMusic} displayName={displayName} />}
       {isOwnProfile && <MemberIDCardModal isOpen={showIDCard} onClose={() => setShowIDCard(false)} user={profile} />}
     </>
   );

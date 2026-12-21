@@ -1,283 +1,387 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Music } from '@/components/ui/Icons';
-import { isSpotifyUrl, toSpotifyEmbedUrl, getSpotifyEmbedHeight } from '@gremio-estelar/shared';
+import { createPortal } from 'react-dom';
+import { parseProfileMusic, isSpotifyUrl, toSpotifyEmbedUrl } from '@gremio-estelar/shared';
 
 interface ProfileMusicPlayerProps {
   musicUrl?: string | null;
   displayName?: string;
+  accentColor?: string | null;
 }
 
-export default function ProfileMusicPlayer({ musicUrl, displayName }: ProfileMusicPlayerProps) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
-  const [error, setError] = useState(false);
-  const [spotifyOpen, setSpotifyOpen] = useState(false);
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '').trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return `rgba(139, 92, 246, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
-  const spotifyEmbedUrl = musicUrl ? toSpotifyEmbedUrl(musicUrl) : null;
-  const isSpotify = isSpotifyUrl(musicUrl);
+/**
+ * Full-width glowing audio wave rendered along the very bottom edge of the viewport
+ * while the profile track/clip is active. Non-interactive (`pointer-events: none`).
+ */
+function BottomSoundWaves({
+  active,
+  color,
+  analyser,
+}: {
+  active: boolean;
+  color: string;
+  analyser: AnalyserNode | null;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setIsPlaying(false);
-    setError(false);
-    setSpotifyOpen(false);
-  }, [musicUrl]);
+    setMounted(true);
+  }, []);
 
-  if (!musicUrl) return null;
+  useEffect(() => {
+    if (!mounted || !active) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-  const label = displayName ? `Música de ${displayName}` : 'Música de Perfil';
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* ─────────────── SPOTIFY EMBED MODE (official player) ─────────────── */
-  if (isSpotify && spotifyEmbedUrl) {
-    const embedHeight = getSpotifyEmbedHeight(spotifyEmbedUrl);
-    return (
-      <div style={{
-        position: 'fixed',
-        bottom: '24px',
-        right: '24px',
-        zIndex: 999,
-        width: 'min(360px, calc(100vw - 40px))',
-      }}>
-        {/* Header pill — tap to expand/collapse */}
-        <div
-          onClick={() => {
-            setSpotifyOpen(o => {
-              const next = !o;
-              if (next) window.dispatchEvent(new Event('pause-global-music'));
-              return next;
-            });
-          }}
-          role="button"
-          aria-expanded={spotifyOpen}
-          title={spotifyOpen ? 'Cerrar reproductor de Spotify' : 'Abrir reproductor de Spotify'}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            padding: '10px 16px',
-            borderRadius: '20px',
-            background: 'rgba(20, 16, 38, 0.92)',
-            backdropFilter: 'blur(16px)',
-            border: '1px solid rgba(29, 185, 84, 0.4)',
-            boxShadow: '0 8px 32px rgba(0, 0, 0, 0.5), 0 0 20px rgba(29, 185, 84, 0.2)',
-            cursor: 'pointer',
-            transition: 'all 0.25s ease',
-            animation: 'fadeInUp 0.4s ease-out',
-          }}
-          onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 10px 36px rgba(0,0,0,0.6), 0 0 26px rgba(29,185,84,0.3)'; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 8px 32px rgba(0,0,0,0.5), 0 0 20px rgba(29,185,84,0.2)'; }}
-        >
-          {/* Rotating Vinyl Record Icon (Spotify green) */}
-          <div style={{
-            position: 'relative',
-            width: '38px',
-            height: '38px',
-            borderRadius: '50%',
-            background: 'radial-gradient(circle at 35% 30%, #1db954, #0f5e2e 70%)',
-            border: '2px solid rgba(29, 185, 84, 0.7)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: '0 0 14px rgba(29, 185, 84, 0.55)',
-            animation: spotifyOpen ? 'vinylSpin 4s linear infinite' : 'none',
-            flexShrink: 0,
-          }}>
-            <div style={{
-              width: '12px', height: '12px', borderRadius: '50%',
-              background: '#0b2e1a',
-              border: '1px solid rgba(255,255,255,0.4)',
-            }} />
-          </div>
+    let raf = 0;
+    let phase = 0;
+    const freqData = new Uint8Array(analyser ? analyser.frequencyBinCount : 64);
 
-          {/* Info & Title */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '0', flex: 1 }}>
-            <div style={{
-              fontSize: '0.78rem', fontWeight: 800, color: '#f5e6d3',
-              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-              display: 'flex', alignItems: 'center', gap: '6px',
-            }}>
-              <Music size={13} color="#1db954" />
-              <span>{label}</span>
-            </div>
-            <div style={{ fontSize: '0.7rem', color: '#4ade80', fontWeight: 600 }}>
-              {spotifyOpen ? 'Toca para cerrar ▲' : 'Reproductor oficial de Spotify — toca para abrir ▶'}
-            </div>
-          </div>
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(64 * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener('resize', resize);
 
-          {/* Expand chevron */}
-          <span style={{ color: '#1db954', fontSize: '0.85rem', fontWeight: 900, flexShrink: 0 }}>
-            {spotifyOpen ? '✕' : '▾'}
-          </span>
-        </div>
-
-        {/* Spotify iframe */}
-        {spotifyOpen && (
-          <div style={{
-            marginTop: '8px',
-            borderRadius: '16px',
-            overflow: 'hidden',
-            border: '1px solid rgba(29, 185, 84, 0.3)',
-            boxShadow: '0 12px 40px rgba(0,0,0,0.6)',
-            background: '#121212',
-            animation: 'fadeInUp 0.3s ease-out',
-          }}>
-            <iframe
-              src={spotifyEmbedUrl}
-              width="100%"
-              height={embedHeight}
-              frameBorder="0"
-              allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-              loading="lazy"
-              title={label}
-              style={{ border: 'none', display: 'block' }}
-            />
-          </div>
-        )}
-
-        <style>{`
-          @keyframes vinylSpin {
-            from { transform: rotate(0deg); }
-            to { transform: rotate(360deg); }
-          }
-        `}</style>
-      </div>
-    );
-  }
-
-  /* ─────────────── LEGACY AUDIO MODE (direct MP3 / stream) ─────────────── */
-  const togglePlay = async () => {
-    if (!audioRef.current) return;
-    try {
-      if (isPlaying) {
-        audioRef.current.pause();
-        setIsPlaying(false);
-      } else {
-        window.dispatchEvent(new Event('pause-global-music'));
-        await audioRef.current.play();
-        setIsPlaying(true);
-        setError(false);
+    const drawWave = (
+      width: number,
+      height: number,
+      energy: number,
+      freq: number,
+      speed: number,
+      alpha: number,
+      blur: number,
+      lineWidth: number
+    ) => {
+      ctx.save();
+      ctx.beginPath();
+      const baseY = height - 4;
+      const amp = 4 + energy * 24;
+      const points = 90;
+      for (let i = 0; i <= points; i++) {
+        const ratio = i / points;
+        const x = ratio * width;
+        // Soft taper near screen edges + fuller pulse through the center
+        const envelope = Math.sin(ratio * Math.PI);
+        const realBoost = analyser
+          ? (freqData[Math.floor(ratio * Math.min(freqData.length - 1, 48))] || 0) / 255
+          : 0.35 + 0.25 * Math.sin(phase * 1.4 + ratio * 6);
+        const wave =
+          Math.sin(ratio * freq + phase * speed) * 0.6 +
+          Math.sin(ratio * freq * 1.7 - phase * speed * 1.3) * 0.4;
+        const y = baseY - (0.35 + realBoost * 0.9) * envelope * amp * (0.55 + 0.45 * Math.abs(wave));
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
       }
+
+      const grad = ctx.createLinearGradient(0, 0, width, 0);
+      grad.addColorStop(0, hexToRgba(color, 0.05));
+      grad.addColorStop(0.2, hexToRgba(color, alpha));
+      grad.addColorStop(0.5, `rgba(255, 255, 255, ${Math.min(1, alpha + 0.15)})`);
+      grad.addColorStop(0.8, hexToRgba(color, alpha));
+      grad.addColorStop(1, hexToRgba(color, 0.05));
+
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = lineWidth;
+      ctx.shadowColor = hexToRgba(color, 0.85);
+      ctx.shadowBlur = blur;
+      ctx.stroke();
+
+      // Soft bottom fill under the wave
+      ctx.lineTo(width, height);
+      ctx.lineTo(0, height);
+      ctx.closePath();
+      const fillGrad = ctx.createLinearGradient(0, 0, 0, height);
+      fillGrad.addColorStop(0, hexToRgba(color, alpha * 0.28));
+      fillGrad.addColorStop(1, hexToRgba(color, 0.02));
+      ctx.fillStyle = fillGrad;
+      ctx.shadowBlur = 0;
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const render = () => {
+      const width = window.innerWidth;
+      const height = 64;
+      ctx.clearRect(0, 0, width, height);
+
+      let energy = 0.48 + 0.18 * Math.sin(phase * 1.6);
+      if (analyser) {
+        analyser.getByteFrequencyData(freqData);
+        let sum = 0;
+        const bins = Math.min(32, freqData.length);
+        for (let i = 0; i < bins; i++) sum += freqData[i];
+        energy = Math.min(1, Math.max(0.18, sum / (bins * 180)));
+      }
+
+      drawWave(width, height, energy * 0.85, 10, 1.35, 0.55, 16, 2);
+      drawWave(width, height, energy, 15, -1.75, 0.85, 22, 2.5);
+
+      if (!reducedMotion) {
+        phase += 0.032;
+        raf = requestAnimationFrame(render);
+      }
+    };
+
+    render();
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', resize);
+    };
+  }, [mounted, active, color, analyser]);
+
+  if (!mounted || !active) return null;
+
+  return createPortal(
+    <div
+      aria-hidden="true"
+      style={{
+        position: 'fixed',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        height: '64px',
+        pointerEvents: 'none',
+        zIndex: 950,
+        background: `linear-gradient(to top, ${hexToRgba(color, 0.22)} 0%, transparent 100%)`,
+      }}
+    >
+      <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+    </div>,
+    document.body
+  );
+}
+
+export default function ProfileMusicPlayer({
+  musicUrl,
+  displayName,
+  accentColor,
+}: ProfileMusicPlayerProps) {
+  const { url: cleanUrl, title: customTitle } = parseProfileMusic(musicUrl);
+  const isSpotify = isSpotifyUrl(cleanUrl);
+  const spotifyEmbedUrl = cleanUrl && isSpotify ? toSpotifyEmbedUrl(cleanUrl) : null;
+  const color = accentColor && /^#[0-9a-fA-F]{6}$/.test(accentColor.trim()) ? accentColor.trim() : '#8b5cf6';
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const sourceConnectedRef = useRef(false);
+
+  const [isActive, setIsActive] = useState(false);
+  const [spotifyTitle, setSpotifyTitle] = useState<string | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    setIsActive(false);
+    setError(false);
+    setSpotifyTitle(null);
+    sourceConnectedRef.current = false;
+  }, [cleanUrl]);
+
+  // Fetch real track title from Spotify oEmbed when user did not set a custom title
+  useEffect(() => {
+    if (!cleanUrl || !isSpotify || customTitle) return;
+    let cancelled = false;
+    fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(cleanUrl)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.title && typeof data.title === 'string') {
+          setSpotifyTitle(data.title.trim());
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [cleanUrl, isSpotify, customTitle]);
+
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        audioCtxRef.current.close().catch(() => {});
+      }
+    };
+  }, []);
+
+  if (!cleanUrl) return null;
+
+  const trackTitle =
+    customTitle ||
+    spotifyTitle ||
+    (isSpotify
+      ? `Música de ${displayName || 'este perfil'}`
+      : `Audio de ${displayName || 'este perfil'}`);
+
+  const ensureAnalyser = () => {
+    const audio = audioRef.current;
+    if (!audio || sourceConnectedRef.current || isSpotify) return;
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.8;
+      const source = ctx.createMediaElementSource(audio);
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+      audioCtxRef.current = ctx;
+      analyserRef.current = analyser;
+      sourceConnectedRef.current = true;
     } catch {
-      setError(true);
-      setIsPlaying(false);
+      // Fall back to organic wave animation if CORS prevents analysing audio stream
     }
   };
 
-  const toggleMute = () => {
-    if (!audioRef.current) return;
-    audioRef.current.muted = !isMuted;
-    setIsMuted(!isMuted);
+  const handleToggle = async () => {
+    if (isSpotify) {
+      setIsActive((prev) => {
+        const next = !prev;
+        if (next) window.dispatchEvent(new Event('pause-global-music'));
+        return next;
+      });
+      return;
+    }
+
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    if (isActive) {
+      audio.pause();
+      setIsActive(false);
+    } else {
+      try {
+        window.dispatchEvent(new Event('pause-global-music'));
+        ensureAnalyser();
+        if (audioCtxRef.current?.state === 'suspended') {
+          await audioCtxRef.current.resume().catch(() => {});
+        }
+        await audio.play();
+        setIsActive(true);
+        setError(false);
+      } catch {
+        setError(true);
+        setIsActive(false);
+      }
+    }
   };
 
   return (
-    <div style={{
-      position: 'fixed',
-      bottom: '24px',
-      right: '24px',
-      zIndex: 999,
-      display: 'flex',
-      alignItems: 'center',
-      gap: '12px',
-      padding: '10px 16px',
-      borderRadius: '20px',
-      background: 'rgba(20, 16, 38, 0.85)',
-      backdropFilter: 'blur(16px)',
-      border: '1px solid rgba(192, 132, 252, 0.3)',
-      boxShadow: '0 8px 32px rgba(0, 0, 0, 0.5), 0 0 20px rgba(138, 43, 226, 0.2)',
-      animation: 'fadeInUp 0.4s ease-out',
-    }}>
-      <audio ref={audioRef} src={musicUrl} loop preload="auto" onError={() => setError(true)} />
-
-      {/* Rotating Vinyl Record Icon */}
-      <div style={{
-        position: 'relative',
-        width: '38px',
-        height: '38px',
-        borderRadius: '50%',
-        background: 'linear-gradient(135deg, #18181b, #3f3f46)',
-        border: '2px solid rgba(192, 132, 252, 0.6)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        boxShadow: isPlaying ? '0 0 16px rgba(192, 132, 252, 0.6)' : 'none',
-        animation: isPlaying ? 'vinylSpin 3s linear infinite' : 'none',
-        flexShrink: 0,
-      }}>
-        {/* Vinyl Center Hole */}
-        <div style={{
-          width: '12px', height: '12px', borderRadius: '50%',
-          background: 'linear-gradient(135deg, #a855f7, #ec4899)',
-        }} />
-      </div>
-
-      {/* Info & Title */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '120px', maxWidth: '180px' }}>
-        <div style={{
-          fontSize: '0.78rem', fontWeight: 800, color: '#f5e6d3',
-          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-          display: 'flex', alignItems: 'center', gap: '6px',
-        }}>
-          <Music size={13} color="#c084fc" />
-          <span>{label}</span>
-        </div>
-
-        {/* Status indicator */}
-        <div style={{ fontSize: '0.7rem', color: isPlaying ? '#c084fc' : 'var(--text-muted)', fontWeight: 600 }}>
-          {error ? '⚠️ Error al cargar audio' : isPlaying ? 'Sonando en vivo 🎶' : 'Haz clic para escuchar 🎵'}
-        </div>
-      </div>
-
-      {/* Play/Pause Button */}
-      <button
-        onClick={togglePlay}
-        disabled={error}
-        style={{
-          width: '36px',
-          height: '36px',
-          borderRadius: '50%',
-          background: isPlaying ? 'linear-gradient(135deg, #ec4899, #8b5cf6)' : 'linear-gradient(135deg, #8b5cf6, #3b82f6)',
-          border: 'none',
-          color: '#fff',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: error ? 'not-allowed' : 'pointer',
-          boxShadow: '0 4px 12px rgba(139, 92, 246, 0.4)',
-          transition: 'transform 0.2s ease',
-          opacity: error ? 0.5 : 1,
-        }}
-        onMouseEnter={e => { if (!error) e.currentTarget.style.transform = 'scale(1.1)'; }}
-        onMouseLeave={e => { if (!error) e.currentTarget.style.transform = 'scale(1)'; }}
-        title={isPlaying ? 'Pausar música' : 'Reproducir música de fondo'}
-      >
-        {isPlaying ? (
-          <span style={{ fontSize: '1rem', fontWeight: 900 }}>❚❚</span>
-        ) : (
-          <span style={{ fontSize: '1.1rem', fontWeight: 900, marginLeft: '2px' }}>▶</span>
-        )}
-      </button>
-
-      {/* Mute Toggle Button */}
-      {isPlaying && (
-        <button
-          onClick={toggleMute}
-          style={{
-            background: 'none', border: 'none', color: isMuted ? '#ef4444' : '#c084fc',
-            cursor: 'pointer', fontSize: '0.9rem', padding: '4px', display: 'flex', alignItems: 'center',
-          }}
-          title={isMuted ? 'Desilenciar' : 'Silenciar'}
-        >
-          {isMuted ? '🔇' : '🔊'}
-        </button>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', marginTop: '10px', maxWidth: '100%' }}>
+      {!isSpotify && (
+        <audio
+          ref={audioRef}
+          src={cleanUrl}
+          crossOrigin="anonymous"
+          loop
+          preload="metadata"
+          onError={() => setError(true)}
+          onEnded={() => setIsActive(false)}
+        />
       )}
 
-      {/* CSS Keyframes for Vinyl Rotation */}
+      {/* Minimal inline clickable track label — no heavy box */}
+      <button
+        type="button"
+        onClick={handleToggle}
+        aria-pressed={isActive}
+        title={isActive ? 'Pausar / ocultar música' : 'Escuchar música del perfil'}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '8px',
+          padding: '6px 14px',
+          maxWidth: 'min(360px, 90vw)',
+          borderRadius: '999px',
+          background: isActive ? hexToRgba(color, 0.14) : 'rgba(255, 255, 255, 0.04)',
+          border: `1px solid ${isActive ? hexToRgba(color, 0.55) : 'rgba(255, 255, 255, 0.1)'}`,
+          boxShadow: isActive ? `0 0 18px ${hexToRgba(color, 0.28)}` : 'none',
+          color: isActive ? '#fff' : 'rgba(241, 245, 249, 0.85)',
+          fontSize: '0.78rem',
+          fontWeight: 600,
+          cursor: 'pointer',
+          transition: 'all 0.22s ease',
+        }}
+      >
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', height: '12px', flexShrink: 0 }}>
+          {isActive ? (
+            [0, 1, 2].map((i) => (
+              <span
+                key={i}
+                style={{
+                  width: '2.5px',
+                  borderRadius: '2px',
+                  background: color,
+                  animation: `profileEqBounce 0.9s ease-in-out ${i * 0.18}s infinite`,
+                }}
+              />
+            ))
+          ) : (
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style={{ color }}>
+              <path d="M9 18V5l12-2v13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx="6" cy="18" r="3" />
+              <circle cx="18" cy="16" r="3" />
+            </svg>
+          )}
+        </span>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {error ? 'Audio no disponible' : trackTitle}
+        </span>
+      </button>
+
+      {/* Spotify compact strip only when toggled open */}
+      {isSpotify && isActive && spotifyEmbedUrl && (
+        <div
+          style={{
+            width: 'min(340px, 92vw)',
+            height: '80px',
+            borderRadius: '14px',
+            overflow: 'hidden',
+            border: `1px solid ${hexToRgba(color, 0.35)}`,
+            boxShadow: `0 10px 28px rgba(0,0,0,0.45), 0 0 20px ${hexToRgba(color, 0.16)}`,
+            background: '#121212',
+          }}
+        >
+          <iframe
+            src={`${spotifyEmbedUrl}?utm_source=generator&theme=0`}
+            width="100%"
+            height="80"
+            frameBorder="0"
+            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+            loading="lazy"
+            title={trackTitle}
+            style={{ border: 'none', display: 'block' }}
+          />
+        </div>
+      )}
+
+      <BottomSoundWaves active={isActive} color={color} analyser={isSpotify ? null : analyserRef.current} />
+
       <style>{`
-        @keyframes vinylSpin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
+        @keyframes profileEqBounce {
+          0%, 100% { height: 4px; opacity: 0.7; }
+          50% { height: 12px; opacity: 1; }
         }
       `}</style>
     </div>

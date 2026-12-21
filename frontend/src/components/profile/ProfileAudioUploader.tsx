@@ -1,10 +1,15 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { apiFetch } from '@/lib/api';
 import { useToast } from '@/lib/ToastContext';
-import { canUseProfileMusic, isSpotifyUrl } from '@gremio-estelar/shared';
+import {
+  canUseProfileMusic,
+  isSpotifyUrl,
+  parseProfileMusic,
+  formatProfileMusic,
+} from '@gremio-estelar/shared';
 
 interface ProfileAudioUploaderProps {
   plan?: string | null;
@@ -24,21 +29,35 @@ export default function ProfileAudioUploader({
 }: ProfileAudioUploaderProps) {
   const { showToast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [spotifyInput, setSpotifyInput] = useState(isSpotifyUrl(currentMusic) ? currentMusic || '' : '');
+  const parsed = parseProfileMusic(currentMusic);
+  const [activeUrl, setActiveUrl] = useState<string | null>(parsed.url);
+  const [customTitle, setCustomTitle] = useState<string>(parsed.title || '');
+  const [spotifyInput, setSpotifyInput] = useState(isSpotifyUrl(parsed.url) ? parsed.url || '' : '');
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    const next = parseProfileMusic(currentMusic);
+    setActiveUrl(next.url);
+    setCustomTitle(next.title || '');
+    if (isSpotifyUrl(next.url)) {
+      setSpotifyInput(next.url || '');
+    }
+  }, [currentMusic]);
+
   const eligible = canUseProfileMusic(plan, role);
 
-  const saveMusic = async (musicUrl: string | null) => {
+  const saveMusic = async (musicUrl: string | null, titleOverride?: string) => {
     setSaving(true);
     try {
+      const value = musicUrl ? formatProfileMusic(musicUrl, titleOverride ?? customTitle) : null;
       await apiFetch('/users/me', {
         method: 'PATCH',
-        body: JSON.stringify({ profileMusic: musicUrl }),
+        body: JSON.stringify({ profileMusic: value }),
       });
-      onSaved(musicUrl);
-      showToast(musicUrl ? 'Audio de perfil guardado' : 'Audio de perfil eliminado', 'success');
+      setActiveUrl(musicUrl);
+      onSaved(value);
+      showToast(value ? 'Audio de perfil guardado' : 'Audio de perfil eliminado', 'success');
     } catch (err: any) {
       showToast(err?.message || 'No se pudo guardar el audio de perfil', 'error');
     } finally {
@@ -56,7 +75,6 @@ export default function ProfileAudioUploader({
       return;
     }
 
-    // Check duration client-side before uploading
     const objectUrl = URL.createObjectURL(file);
     try {
       const duration = await new Promise<number>((resolve, reject) => {
@@ -88,8 +106,10 @@ export default function ProfileAudioUploader({
       if (!data?.url) {
         throw new Error(data?.message || 'Error al subir el audio');
       }
-      await saveMusic(data.url);
+      const defaultTitle = customTitle.trim() || file.name.replace(/\.[^.]+$/, '').slice(0, 60);
+      setCustomTitle(defaultTitle);
       setSpotifyInput('');
+      await saveMusic(data.url, defaultTitle);
     } catch (err: any) {
       showToast(err?.message || 'Error al subir el audio', 'error');
     } finally {
@@ -118,7 +138,7 @@ export default function ProfileAudioUploader({
             Audio personalizado de perfil 🔒
           </div>
           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-            Sube un clip corto (hasta 45 s / 3 MB) o enlaza Spotify. Exclusivo de planes Premium, Creadores y Staff.
+            Sube un clip corto (hasta 45 s / 3 MB) o enlaza Spotify con nombre personalizado. Exclusivo de Premium, Creadores y Staff.
           </div>
         </div>
         <Link
@@ -153,8 +173,46 @@ export default function ProfileAudioUploader({
       </div>
 
       <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-        Sube tu propio clip corto (MP3, OGG, WAV o M4A) para quienes visiten tu perfil, o usa un enlace de Spotify.
+        Aparecerá como un nombre limpio y clicable en tu perfil, con ondas luminosas del color de tu tema en la parte inferior de la pantalla.
       </p>
+
+      {/* Nombre personalizable (aplica a audio subido y Spotify) */}
+      <div>
+        <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: '#cbd5e1', marginBottom: '6px' }}>
+          Nombre visible de la canción o audio ({customTitle.length}/60)
+        </label>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            maxLength={60}
+            value={customTitle}
+            onChange={(e) => setCustomTitle(e.target.value)}
+            placeholder="Ej: Mi intro estelar (opcional en Spotify)"
+            className="input"
+            style={{ flex: 1, minWidth: 'min(100%, 200px)', fontSize: '0.82rem' }}
+          />
+          {activeUrl && (
+            <button
+              type="button"
+              disabled={saving || uploading}
+              onClick={() => saveMusic(activeUrl, customTitle)}
+              className="btn"
+              style={{
+                padding: '8px 14px',
+                borderRadius: '10px',
+                border: '1px solid rgba(139,92,246,0.45)',
+                background: 'rgba(139,92,246,0.2)',
+                color: '#fff',
+                fontWeight: 700,
+                fontSize: '0.8rem',
+                cursor: 'pointer',
+              }}
+            >
+              Guardar nombre
+            </button>
+          )}
+        </div>
+      </div>
 
       <input
         ref={fileRef}
@@ -184,11 +242,15 @@ export default function ProfileAudioUploader({
           {uploading ? 'Subiendo audio...' : 'Subir clip corto'}
         </button>
 
-        {currentMusic && (
+        {activeUrl && (
           <button
             type="button"
             disabled={uploading || saving}
-            onClick={() => saveMusic(null)}
+            onClick={() => {
+              setSpotifyInput('');
+              setCustomTitle('');
+              saveMusic(null, '');
+            }}
             className="btn"
             style={{
               padding: '10px 14px',
@@ -206,8 +268,8 @@ export default function ProfileAudioUploader({
         )}
       </div>
 
-      {currentMusic && !isSpotifyUrl(currentMusic) && (
-        <audio controls src={currentMusic} style={{ width: '100%', height: '36px' }} />
+      {activeUrl && !isSpotifyUrl(activeUrl) && (
+        <audio controls src={activeUrl} style={{ width: '100%', height: '36px' }} />
       )}
 
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
@@ -222,7 +284,7 @@ export default function ProfileAudioUploader({
         <button
           type="button"
           disabled={saving || !spotifyInput.trim()}
-          onClick={() => saveMusic(spotifyInput.trim())}
+          onClick={() => saveMusic(spotifyInput.trim(), customTitle)}
           className="btn"
           style={{
             padding: '8px 14px',

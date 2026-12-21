@@ -735,6 +735,14 @@ function StreamerPublicProfile() {
             @{profile.username}
           </p>
 
+          {PROFILE_MUSIC_ENABLED && (
+            <ProfileMusicPlayer
+              musicUrl={profile?.profileMusic}
+              displayName={displayName}
+              accentColor={themeColor}
+            />
+          )}
+
           {/* Oshi mark + fan name */}
           {(streamer?.oshiMark || streamer?.fanName) && (
             <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', marginBottom: '10px' }}>
@@ -1642,8 +1650,7 @@ function StreamerPublicProfile() {
           50% { box-shadow: 0 0 40px rgba(233,30,99,0.5); }
         }
       `}</style>
-      {/* ===== PROFILE MUSIC PLAYER WIDGET (DISABLED — PROFILE_MUSIC_ENABLED = false) ===== */}
-      {PROFILE_MUSIC_ENABLED && <ProfileMusicPlayer musicUrl={profile?.profileMusic} displayName={displayName} />}
+      {/* ===== PROFILE MUSIC PLAYER WIDGET MOVED TO HEADER ===== */}
     </>
   );
 }
