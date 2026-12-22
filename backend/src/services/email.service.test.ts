@@ -51,6 +51,8 @@ describe('email.service sendPasswordResetEmail', () => {
     const body = JSON.parse(init.body);
     expect(body.from).toBe('Gremio Estelar <noreply@gremioestelar.com>');
     expect(body.to).toEqual(['user@example.com']);
+    expect(body.html).toContain('<img src="https://www.gremioestelar.com/logo.png"');
+    expect(body.html).toContain('alt="Gremio Estelar"');
   });
 
   it('respects a custom verified domain EMAIL_FROM', async () => {

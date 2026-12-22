@@ -16,6 +16,23 @@ const escapeHtml = (value: string): string =>
     .replace(/'/g, '&#39;');
 
 const DEFAULT_EMAIL_FROM = 'Gremio Estelar <noreply@gremioestelar.com>';
+const DEFAULT_SITE_URL = 'https://www.gremioestelar.com';
+
+const resolvePublicSiteUrl = (): string => {
+  const raw = (process.env.FRONTEND_URL ?? env.FRONTEND_URL ?? '').trim().replace(/\/+$/, '');
+  if (!raw || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(raw)) {
+    return DEFAULT_SITE_URL;
+  }
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
+  } catch {
+    // Fallback to official production origin
+  }
+  return DEFAULT_SITE_URL;
+};
 
 export const sendPasswordResetEmail = async ({
   to,
@@ -46,6 +63,9 @@ export const sendPasswordResetEmail = async ({
     fromEmail = DEFAULT_EMAIL_FROM;
   }
 
+  const siteUrl = resolvePublicSiteUrl();
+  const logoUrl = `${siteUrl}/logo.png`;
+
   const html = `
 <!DOCTYPE html>
 <html lang="es">
@@ -62,9 +82,9 @@ export const sendPasswordResetEmail = async ({
           <!-- Header Banner -->
           <tr>
             <td style="padding: 32px 30px 24px; text-align: center; background: linear-gradient(135deg, rgba(138, 43, 226, 0.25), rgba(0, 229, 255, 0.15)); border-bottom: 1px solid rgba(255, 255, 255, 0.08);">
-              <div style="font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; color: #ffffff; text-shadow: 0 2px 10px rgba(138,43,226,0.6);">
-                ✦ Gremio Estelar ✦
-              </div>
+              <a href="${siteUrl}" target="_blank" style="text-decoration: none; display: inline-block;">
+                <img src="${logoUrl}" alt="Gremio Estelar" width="190" style="display: block; margin: 0 auto 10px; max-width: 190px; width: 100%; height: auto; border: 0; outline: none; text-decoration: none; color: #ffffff; font-size: 22px; font-weight: 800;" />
+              </a>
               <div style="font-size: 0.85rem; color: #a78bfa; margin-top: 6px; letter-spacing: 0.05em; text-transform: uppercase; font-weight: 600;">
                 Recuperación de Contraseña
               </div>
@@ -108,7 +128,8 @@ export const sendPasswordResetEmail = async ({
           <!-- Footer -->
           <tr>
             <td style="padding: 18px 30px; text-align: center; background-color: #0b0d19; border-top: 1px solid rgba(255, 255, 255, 0.05); font-size: 0.75rem; color: #64748b;">
-              ✦ Gremio Estelar — La comunidad de creadores y VTubers
+              ✦ Gremio Estelar — La comunidad de creadores y VTubers<br>
+              <a href="${siteUrl}" target="_blank" style="color: #a78bfa; text-decoration: none;">${siteUrl.replace(/^https?:\/\//, '')}</a>
             </td>
           </tr>
         </table>
