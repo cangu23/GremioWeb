@@ -115,7 +115,7 @@ function HomeContent() {
         apiFetch('/notifications/unread-count', {}),
         apiFetch('/vtubers/live', {}),
         apiFetch('/streamers/live', {}),
-        apiFetch(`/social/following/${user.id}`, {}),
+        apiFetch(`/social/mutuals/${user.id}`, {}),
         apiFetch('/events?status=UPCOMING&limit=5', {}),
         apiFetch('/users/newest?limit=6', {}),
       ]);
@@ -432,7 +432,7 @@ function HomeContent() {
         </div>
       )}
 
-      {/* Following / Amigos */}
+      {/* Amigos (amistades mutuas) */}
       {followingUsers.length > 0 && (
         <div className="glass" style={{ padding: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
@@ -446,7 +446,7 @@ function HomeContent() {
                 {(() => {
                   let online = 0;
                   for (const f of followingUsers) {
-                    if (onlineFriendIds.has(f.id) || liveVtubers.some(lv => lv.userId === f.id)) online++;
+                    if (onlineFriendIds.has(f.id) || liveVtubers.some(lv => lv.userId === f.id) || liveStreamers.some(ls => ls.userId === f.id)) online++;
                   }
                   return `${online} en línea`;
                 })()}
@@ -457,9 +457,9 @@ function HomeContent() {
             {followingUsers.map(friend => {
               const displayName = friend.displayName || friend.vtuberProfile?.displayName || friend.username;
               const avatarUrl = friend.avatarUrl || friend.vtuberProfile?.avatarUrl || '';
-              const isVerified = friend.vtuberProfile?.isVerified || false;
-              // Check if this friend is currently live (cross-reference with liveVtubers)
-              const liveInfo = liveVtubers.find(lv => lv.userId === friend.id);
+              const isVerified = Boolean((friend as any).isVerified || friend.vtuberProfile?.isVerified);
+              // Check if this friend is currently live (cross-reference with liveVtubers & liveStreamers)
+              const liveInfo = liveVtubers.find(lv => lv.userId === friend.id) || liveStreamers.find(ls => ls.userId === friend.id);
               const isLive = !!liveInfo;
               // Check if this friend is online via WebSocket presence
               const isOnline = onlineFriendIds.has(friend.id);
@@ -588,7 +588,7 @@ function HomeContent() {
               Nuevos Viajeros
             </h4>
             <span style={{ fontSize: '0.68rem', color: 'rgba(0, 229, 255, 0.7)', fontWeight: 600 }}>
-              Recién llegados
+              Últimos 7 días
             </span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>

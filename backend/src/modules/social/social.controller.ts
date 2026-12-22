@@ -53,3 +53,13 @@ export const getFollowing = async (req: Request, res: Response, next: NextFuncti
     next(error);
   }
 };
+
+export const getMutualFriends = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = String(req.params.id);
+    const friends = await SocialService.getMutualFriends(userId);
+    res.status(200).json(friends);
+  } catch (error) {
+    next(error);
+  }
+};

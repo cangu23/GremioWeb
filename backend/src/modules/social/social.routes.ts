@@ -12,8 +12,9 @@ router.post('/unfollow/:followingId', authenticate, SocialController.unfollow);
 // Social profile (public, but detects isFollowedByMe if authenticated)
 router.get('/profile/:id', optionalAuth, SocialController.getSocialProfile);
 
-// Followers / Following lists (public)
+// Followers / Following / Mutual friends lists (public)
 router.get('/followers/:id', SocialController.getFollowers);
 router.get('/following/:id', SocialController.getFollowing);
+router.get('/mutuals/:id', SocialController.getMutualFriends);
 
 export default router;

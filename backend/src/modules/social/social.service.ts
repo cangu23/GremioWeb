@@ -240,3 +240,18 @@ export const getFollowing = async (userId: string) => {
     });
   });
 };
+
+export const getMutualFriends = async (userId: string) => {
+  const users = await SocialRepository.getMutualFriends(userId);
+  return users.map(u =>
+    attachVerified({
+      ...u,
+      vtuberProfile: u.vtuberProfile
+        ? {
+            ...u.vtuberProfile,
+            isVerified: u.vtuberProfile.isVerified ?? false,
+          }
+        : null,
+    })
+  );
+};

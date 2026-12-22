@@ -21,6 +21,7 @@ import {
   getRequiredPlanForProfileBg,
   isAnimatedImageUrl,
   PROFILE_BG_DEFAULT,
+  NEW_USER_THRESHOLD_DAYS,
 } from '@gremio-estelar/shared';
 import * as DailyRewardsService from '../daily-rewards/daily-rewards.service';
 import { sanitizeString } from '../../middleware/sanitize';
@@ -359,5 +360,6 @@ export const getPublicUser = async (userId: string): Promise<PublicUser> => {
 
 export const getNewestUsers = async (limit = 10) => {
   const safeLimit = Math.max(1, Math.min(limit, 30));
-  return UserRepository.findNewestUsers(safeLimit);
+  const since = new Date(Date.now() - NEW_USER_THRESHOLD_DAYS * 24 * 60 * 60 * 1000);
+  return UserRepository.findNewestUsers(safeLimit, since);
 };

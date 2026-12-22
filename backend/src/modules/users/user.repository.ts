@@ -383,10 +383,11 @@ export const updateUserProfile = async (userId: string, data: UpdateUserPayload)
   });
 };
 
-export const findNewestUsers = async (limit = 10) => {
+export const findNewestUsers = async (limit = 10, since?: Date) => {
   return prisma.user.findMany({
     where: {
       status: 'ACTIVE',
+      ...(since ? { createdAt: { gte: since } } : {}),
     },
     take: limit,
     orderBy: { createdAt: 'desc' },
