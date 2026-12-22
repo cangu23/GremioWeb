@@ -99,6 +99,11 @@ services:
       # en el panel de PayPal). Si no se configura, el webhook rechaza eventos (503).
       - key: PAYPAL_WEBHOOK_ID
         sync: false
+      # Resend (correos de recuperación de contraseña).
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        value: "Gremio Estelar <noreply@gremioestelar.com>"
 
   # ===== MEDIA ENGINE (Python/FastAPI) =====
   - type: web

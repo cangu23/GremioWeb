@@ -216,6 +216,13 @@ export const refreshAccessToken = async (input: RefreshTokenInput) => {
  * Devuelve siempre un mensaje genérico para mitigar enumeración de usuarios.
  */
 export const requestPasswordReset = async (email: string) => {
+  const isProd = (process.env.NODE_ENV ?? env.NODE_ENV) === 'production';
+  const hasResendKey = Boolean((process.env.RESEND_API_KEY ?? env.RESEND_API_KEY ?? '').trim());
+  if (isProd && !hasResendKey) {
+    logger.error('[AUTH] Recuperación de contraseña no disponible: falta RESEND_API_KEY en producción.');
+    throw new AppError('El servicio de recuperación por correo no está disponible temporalmente. Contacta a soporte.', 503);
+  }
+
   const normalizedEmail = email.trim().toLowerCase();
   const user = await UserRepository.findByEmail(normalizedEmail);
 
@@ -239,10 +246,16 @@ export const requestPasswordReset = async (email: string) => {
     },
   });
 
-  const frontendBase = (env.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
+  const rawFrontend = (process.env.FRONTEND_URL ?? env.FRONTEND_URL ?? '').trim().replace(/\/+$/, '');
+  const frontendBase =
+    rawFrontend && !(isProd && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawFrontend))
+      ? rawFrontend
+      : isProd
+        ? 'https://www.gremioestelar.com'
+        : 'http://localhost:3000';
   const resetUrl = `${frontendBase}/reset-password?token=${resetToken}`;
 
-  // Despachar email (en segundo plano / sin exponer detalles internos al cliente)
+  // Despachar email y fallar de forma explícita si el proveedor rechaza el envío
   const emailRes = await sendPasswordResetEmail({
     to: user.email,
     username: user.displayName || user.username,
@@ -250,7 +263,15 @@ export const requestPasswordReset = async (email: string) => {
   });
 
   if (!emailRes.success) {
-    logger.warn(`[AUTH] No se pudo entregar correo de recuperación a ${user.email}: ${emailRes.error}`);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        resetPasswordToken: null,
+        resetPasswordExpires: null,
+      },
+    }).catch(() => {});
+    logger.error(`[AUTH] No se pudo entregar correo de recuperación a ${user.email}: ${emailRes.error}`);
+    throw new AppError('No pudimos enviar el correo de recuperación en este momento. Inténtalo de nuevo en unos minutos.', 503);
   }
 
   return {

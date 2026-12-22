@@ -15,19 +15,36 @@ const escapeHtml = (value: string): string =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
+const DEFAULT_EMAIL_FROM = 'Gremio Estelar <noreply@gremioestelar.com>';
+
 export const sendPasswordResetEmail = async ({
   to,
   username,
   resetUrl,
 }: SendPasswordResetParams): Promise<{ success: boolean; id?: string; error?: string }> => {
-  const apiKey = env.RESEND_API_KEY || process.env.RESEND_API_KEY;
+  const apiKey = (process.env.RESEND_API_KEY ?? env.RESEND_API_KEY ?? '').trim();
+  const nodeEnv = process.env.NODE_ENV ?? env.NODE_ENV;
+  const isProd = nodeEnv === 'production';
 
   if (!apiKey) {
-    logger.warn(`[EMAIL:DEV] RESEND_API_KEY not set. Reset URL for ${to}: ${resetUrl}`);
+    if (isProd) {
+      logger.error('[EMAIL] RESEND_API_KEY no está configurada en producción; no se pudo enviar el correo de recuperación.');
+      return { success: false, error: 'El servicio de correo no está configurado en el servidor.' };
+    }
+    if (nodeEnv === 'development') {
+      logger.warn(`[EMAIL:DEV] RESEND_API_KEY not set. Reset URL for ${to}: ${resetUrl}`);
+    } else {
+      logger.warn(`[EMAIL:${nodeEnv}] RESEND_API_KEY not set. Skipping password reset email.`);
+    }
     return { success: true, id: 'dev-mode' };
   }
 
-  const fromEmail = env.EMAIL_FROM || process.env.EMAIL_FROM || 'Gremio Estelar <onboarding@resend.dev>';
+  const configuredFrom = (process.env.EMAIL_FROM ?? env.EMAIL_FROM ?? '').trim();
+  let fromEmail = configuredFrom || DEFAULT_EMAIL_FROM;
+  if (isProd && configuredFrom.toLowerCase().includes('onboarding@resend.dev')) {
+    logger.warn('[EMAIL] EMAIL_FROM usa el remitente de pruebas onboarding@resend.dev en producción; se sustituye por noreply@gremioestelar.com.');
+    fromEmail = DEFAULT_EMAIL_FROM;
+  }
 
   const html = `
 <!DOCTYPE html>
@@ -116,9 +133,10 @@ export const sendPasswordResetEmail = async ({
         html,
         text: `Hola ${username},\n\nRecibimos una solicitud para restablecer tu contraseña en Gremio Estelar.\n\nAccede al siguiente enlace para restablecerla (válido por 60 minutos):\n${resetUrl}\n\nSi no fuiste tú, ignora este correo.`,
       }),
+      signal: AbortSignal.timeout(10_000),
     });
 
-    const data = await response.json();
+    const data: any = await response.json().catch(() => ({}));
 
     if (!response.ok) {
       logger.error(`[EMAIL] Failed to send email via Resend: ${JSON.stringify(data)}`);

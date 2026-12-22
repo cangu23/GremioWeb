@@ -316,6 +316,48 @@ describe('AuthService', () => {
         })
       );
     });
+
+    it('clears reset token and throws 503 when email delivery fails', async () => {
+      const { prisma } = await import('../../database');
+      const { sendPasswordResetEmail } = await import('../../services/email.service');
+      (sendPasswordResetEmail as any).mockResolvedValueOnce({ success: false, error: 'Forbidden' });
+      mockUserRepository.findByEmail.mockResolvedValue({
+        id: 'user-1',
+        email: 'real@example.com',
+        username: 'realuser',
+        displayName: 'Real Star',
+      });
+
+      await expect(AuthService.requestPasswordReset('real@example.com')).rejects.toMatchObject({
+        statusCode: 503,
+        message: expect.stringContaining('No pudimos enviar el correo de recuperación'),
+      });
+      expect(prisma.user.update).toHaveBeenLastCalledWith({
+        where: { id: 'user-1' },
+        data: {
+          resetPasswordToken: null,
+          resetPasswordExpires: null,
+        },
+      });
+    });
+
+    it('throws 503 before looking up user when RESEND_API_KEY is missing in production', async () => {
+      const prevNodeEnv = process.env.NODE_ENV;
+      const prevKey = process.env.RESEND_API_KEY;
+      process.env.NODE_ENV = 'production';
+      process.env.RESEND_API_KEY = '';
+      try {
+        await expect(AuthService.requestPasswordReset('anyone@example.com')).rejects.toMatchObject({
+          statusCode: 503,
+        });
+        expect(mockUserRepository.findByEmail).not.toHaveBeenCalled();
+      } finally {
+        if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = prevNodeEnv;
+        if (prevKey === undefined) delete process.env.RESEND_API_KEY;
+        else process.env.RESEND_API_KEY = prevKey;
+      }
+    });
   });
 
   describe('resetPassword', () => {
