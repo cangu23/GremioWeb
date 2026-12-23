@@ -96,6 +96,12 @@ export const cancelPlan = async (req: any, res: Response) => {
   res.json({ success: true, data: result });
 };
 
+export const activateFreeTrial = async (req: any, res: Response) => {
+  const userId = req.user!.id;
+  const result = await PlatformService.activateFreeTrial(userId);
+  res.json({ success: true, data: result });
+};
+
 export const getUserTitles = async (req: any, res: Response) => {
   const userId = req.user!.id;
   const titles = await prisma.userTitle.findMany({

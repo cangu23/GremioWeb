@@ -22,11 +22,26 @@ interface PlanInfo {
   benefits: string[];
 }
 
+interface TrialInfo {
+  eligible: boolean;
+  used: boolean;
+  active: boolean;
+  plan: string;
+  durationDays: number;
+  referralBonusDays: number;
+  maxBonusDays: number;
+  bonusDaysEarned: number;
+  endsAt: string | null;
+  daysRemaining: number;
+}
+
 export default function PremiumPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const [plans, setPlans] = useState<Record<string, PlanInfo>>({});
   const [currentPlan, setCurrentPlan] = useState<string>('FREE');
+  const [trialInfo, setTrialInfo] = useState<TrialInfo | null>(null);
+  const [activatingTrial, setActivatingTrial] = useState(false);
   const [loadingPlan, setLoadingPlan] = useState(false);
   const [loadingVerified, setLoadingVerified] = useState(false);
   const [isVerified, setIsVerified] = useState(false);
@@ -67,6 +82,7 @@ export default function PremiumPage() {
 
         if (plansRes?.data) setPlans(plansRes.data);
         if (myPlanRes?.data?.plan) setCurrentPlan(myPlanRes.data.plan);
+        if (myPlanRes?.data?.trial) setTrialInfo(myPlanRes.data.trial);
         if (myPlanRes?.data?.plan === 'STELLAR') {
           setIsVerified(true);
         } else if (user) {
@@ -80,6 +96,26 @@ export default function PremiumPage() {
     };
     loadData();
   }, [user]);
+
+  const handleActivateTrial = async () => {
+    if (!user) {
+      showToast('Crea tu cuenta o inicia sesión para activar los 7 días gratis', 'info');
+      return;
+    }
+    setActivatingTrial(true);
+    try {
+      const res = await apiFetch('/ecosystem/plan/trial', { method: 'POST' });
+      showToast(
+        res?.data?.message || '¡Prueba gratis de 7 días de Stellar Elite activada! Invita amigos para sumar +2 días extra.',
+        'success'
+      );
+      setTimeout(() => window.location.reload(), 1000);
+    } catch (err: any) {
+      showToast(err?.message || 'No se pudo activar la prueba gratuita', 'error');
+    } finally {
+      setActivatingTrial(false);
+    }
+  };
 
   const handleActivate = async (planKey: string) => {
     if (!user) {
@@ -222,6 +258,134 @@ export default function PremiumPage() {
             <Gift size={18} /> Regalar Plan Premium a un Amigo
           </button>
         </div>
+
+        {/* FREE TRIAL MARKETING BANNER */}
+        {(!user || trialInfo?.eligible || trialInfo?.active) && (
+          <div style={{
+            borderRadius: '20px',
+            background: trialInfo?.active
+              ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(251, 191, 36, 0.12) 100%)'
+              : 'linear-gradient(135deg, rgba(251, 191, 36, 0.16) 0%, rgba(147, 51, 234, 0.18) 100%)',
+            border: trialInfo?.active
+              ? '1px solid rgba(16, 185, 129, 0.45)'
+              : '1px solid rgba(251, 191, 36, 0.5)',
+            boxShadow: trialInfo?.active
+              ? '0 0 28px rgba(16, 185, 129, 0.14)'
+              : '0 0 32px rgba(251, 191, 36, 0.16)',
+            padding: '24px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '18px',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: '28px',
+            boxSizing: 'border-box',
+          }}>
+            <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+              <div style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                fontSize: '0.74rem',
+                fontWeight: 800,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                color: trialInfo?.active ? '#34d399' : '#fbbf24',
+                marginBottom: '6px',
+              }}>
+                {trialInfo?.active ? '✦ PRUEBA ACTIVA' : '✦ PRUEBA GRATUITA DE 7 DÍAS'}
+              </div>
+              {trialInfo?.active ? (
+                <>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff', marginBottom: '4px' }}>
+                    Prueba gratis de Stellar Elite activa · Te {trialInfo.daysRemaining === 1 ? 'queda 1 día' : `quedan ${trialInfo.daysRemaining} días`}
+                    {trialInfo.endsAt && (
+                      <span style={{ fontWeight: 600, color: '#cbd5e1', fontSize: '0.9rem' }}>
+                        {' '}(hasta el {new Date(trialInfo.endsAt).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })})
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: '0.86rem', color: 'var(--text-muted, #cbd5e1)', lineHeight: 1.5 }}>
+                    Disfrutas acceso total sin tarjeta.
+                    {trialInfo.bonusDaysEarned > 0
+                      ? ` Ya sumaste +${trialInfo.bonusDaysEarned} días extra por invitaciones.`
+                      : ' Comparte tu enlace para sumar días gratis.'}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff', marginBottom: '4px' }}>
+                    Prueba Stellar Elite GRATIS por 7 días — Sin tarjeta · Acceso total a todo
+                  </div>
+                  <div style={{ fontSize: '0.86rem', color: '#e4e4e7', lineHeight: 1.5 }}>
+                    +2 días gratis por cada amigo invitado (hasta +14 días extra). Una vez por cuenta; al terminar vuelves automáticamente al plan gratuito sin cargos.
+                  </div>
+                </>
+              )}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              {!user ? (
+                <Link
+                  href="/register"
+                  style={{
+                    padding: '12px 24px',
+                    borderRadius: '12px',
+                    background: 'linear-gradient(135deg, #fbbf24, #d97706)',
+                    color: '#000',
+                    fontWeight: 800,
+                    fontSize: '0.92rem',
+                    textDecoration: 'none',
+                    minHeight: '44px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    boxSizing: 'border-box',
+                    boxShadow: '0 4px 16px rgba(251, 191, 36, 0.35)',
+                  }}
+                >
+                  Crear cuenta y probar gratis
+                </Link>
+              ) : trialInfo?.active ? (
+                <Link
+                  href="/invitar"
+                  style={{
+                    padding: '12px 22px',
+                    borderRadius: '12px',
+                    background: 'linear-gradient(135deg, #10b981, #059669)',
+                    color: '#fff',
+                    fontWeight: 800,
+                    fontSize: '0.9rem',
+                    textDecoration: 'none',
+                    minHeight: '44px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  +2 días gratis invitando amigos →
+                </Link>
+              ) : (
+                <button
+                  onClick={handleActivateTrial}
+                  disabled={activatingTrial}
+                  style={{
+                    padding: '12px 24px',
+                    borderRadius: '12px',
+                    border: 'none',
+                    cursor: activatingTrial ? 'wait' : 'pointer',
+                    background: 'linear-gradient(135deg, #fbbf24, #d97706)',
+                    color: '#000',
+                    fontWeight: 800,
+                    fontSize: '0.92rem',
+                    minHeight: '44px',
+                    boxShadow: '0 4px 16px rgba(251, 191, 36, 0.35)',
+                  }}
+                >
+                  {activatingTrial ? 'Activando prueba...' : '✦ Activar 7 días gratis (Sin tarjeta)'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* VERIFICATION BADGE CARD */}
         <div style={{
@@ -411,9 +575,35 @@ export default function PremiumPage() {
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {key === 'STELLAR' && !isCurrent && trialInfo?.eligible && (
+                    <button
+                      disabled={activatingTrial || loadingPlan}
+                      onClick={handleActivateTrial}
+                      style={{
+                        width: '100%',
+                        padding: '12px',
+                        borderRadius: '12px',
+                        border: '1px solid rgba(251, 191, 36, 0.6)',
+                        fontWeight: 800,
+                        fontSize: '0.9rem',
+                        cursor: activatingTrial ? 'wait' : 'pointer',
+                        background: 'rgba(251, 191, 36, 0.14)',
+                        color: '#fbbf24',
+                        transition: 'all 0.2s ease',
+                      }}
+                    >
+                      {activatingTrial ? 'Activando...' : '✦ Probar 7 días gratis'}
+                    </button>
+                  )}
                   <button
-                    disabled={loadingPlan || isCurrent}
-                    onClick={() => handleActivate(key)}
+                    disabled={loadingPlan || (isCurrent && !(key === 'STELLAR' && trialInfo?.active))}
+                    onClick={() => {
+                      if (key === 'STELLAR' && isCurrent && trialInfo?.active) {
+                        handleActivate('STELLAR');
+                        return;
+                      }
+                      handleActivate(key);
+                    }}
                     style={{
                       width: '100%',
                       padding: '14px',
@@ -421,8 +611,8 @@ export default function PremiumPage() {
                       border: 'none',
                       fontWeight: 700,
                       fontSize: '0.95rem',
-                      cursor: isCurrent ? 'default' : 'pointer',
-                      background: isCurrent
+                      cursor: isCurrent && !(key === 'STELLAR' && trialInfo?.active) ? 'default' : 'pointer',
+                      background: isCurrent && !(key === 'STELLAR' && trialInfo?.active)
                         ? 'rgba(255,255,255,0.1)'
                         : key === 'STELLAR'
                         ? 'linear-gradient(135deg, #fbbf24, #d97706)'
@@ -431,14 +621,20 @@ export default function PremiumPage() {
                         : key === 'ASTRO'
                         ? 'linear-gradient(135deg, #38bdf8, #0284c7)'
                         : 'rgba(255,255,255,0.15)',
-                      color: isCurrent ? '#a1a1aa' : key === 'STELLAR' ? '#000' : '#fff',
-                      boxShadow: isCurrent ? 'none' : '0 4px 14px rgba(0,0,0,0.3)',
+                      color: isCurrent && !(key === 'STELLAR' && trialInfo?.active) ? '#a1a1aa' : key === 'STELLAR' ? '#000' : '#fff',
+                      boxShadow: isCurrent && !(key === 'STELLAR' && trialInfo?.active) ? 'none' : '0 4px 14px rgba(0,0,0,0.3)',
                       transition: 'all 0.2s ease',
                     }}
                   >
-                    {isCurrent ? 'Plan Actual' : key === 'FREE' ? 'Elegir Gratuito' : `Activar Plan ${key}`}
+                    {key === 'STELLAR' && isCurrent && trialInfo?.active
+                      ? `Prueba activa (${trialInfo.daysRemaining} días) · Asegurar mes`
+                      : isCurrent
+                      ? 'Plan Actual'
+                      : key === 'FREE'
+                      ? 'Elegir Gratuito'
+                      : `Activar Plan ${key}`}
                   </button>
-                  {key !== 'FREE' && !isCurrent && (
+                  {key !== 'FREE' && (!isCurrent || (key === 'STELLAR' && trialInfo?.active)) && (
                     <a
                       href={KOFI_MEMBERSHIPS_URL}
                       target="_blank"

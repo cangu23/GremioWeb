@@ -3,6 +3,12 @@ import AppError from '../../errors/AppError';
 import { isStaffRole } from '@gremio-estelar/shared';
 import { invalidateUserAuthCache } from '../auth/authenticate';
 
+export const FREE_TRIAL_PLAN = 'STELLAR' as const;
+export const FREE_TRIAL_DAYS = 7;
+export const TRIAL_REFERRAL_BONUS_DAYS = 2;
+// shortcut: tope fijo de 14 días extra (+7 invitaciones válidas) en constante; mover a admin settings si se quiere ajustar en vivo.
+export const TRIAL_MAX_BONUS_DAYS = 14;
+
 export interface PlanBenefitInfo {
   name: string;
   price: number;
@@ -160,8 +166,12 @@ export const getMyPlatformPlan = async (userId: string) => {
     where: { userId },
   });
 
-  // Verificar expiración del periodo mensual (30 días)
-  if (activeSub && activeSub.currentPeriodEnd < new Date() && activeSub.status === 'ACTIVE') {
+  // Verificar expiración del periodo mensual (30 días) o de la prueba gratuita
+  if (
+    activeSub &&
+    activeSub.currentPeriodEnd < new Date() &&
+    (activeSub.status === 'ACTIVE' || activeSub.status === 'TRIAL')
+  ) {
     const expiredPlan = activeSub.plan;
     activeSub = await prisma.platformSubscription.update({
       where: { userId },
@@ -187,6 +197,22 @@ export const getMyPlatformPlan = async (userId: string) => {
 
   // El verificado comprado expira solo (no se revoca con el plan).
   const effectivePlan = getEffectivePlan(user.plan, user.role);
+  const now = new Date();
+  const isTrialActive = Boolean(
+    activeSub && activeSub.status === 'TRIAL' && activeSub.currentPeriodEnd > now
+  );
+  const [trialLog, trialBonusCount] = await Promise.all([
+    prisma.systemLog.findFirst({
+      where: { message: `TRIAL_CLAIMED:${userId}` },
+      select: { id: true, createdAt: true },
+    }).catch(() => null),
+    prisma.systemLog.count({
+      where: { message: { startsWith: `TRIAL_REFERRAL_BONUS:${userId}:` } },
+    }).catch(() => 0),
+  ]);
+  const trialUsed = Boolean(trialLog);
+  const trialEligible = !trialUsed && effectivePlan === 'FREE' && !isTrialActive;
+  const bonusDaysEarned = Math.min(TRIAL_MAX_BONUS_DAYS, trialBonusCount * TRIAL_REFERRAL_BONUS_DAYS);
 
   return {
     plan: effectivePlan,
@@ -194,9 +220,25 @@ export const getMyPlatformPlan = async (userId: string) => {
     subscription: activeSub,
     planInfo: PLATFORM_PLANS[effectivePlan] || PLATFORM_PLANS.FREE,
     verifiedUntil:
-      activeSub?.status === 'ACTIVE' && activeSub.plan === 'STELLAR' && activeSub.currentPeriodEnd > new Date()
+      (activeSub?.status === 'ACTIVE' || activeSub?.status === 'TRIAL') &&
+      activeSub.plan === 'STELLAR' &&
+      activeSub.currentPeriodEnd > now
         ? activeSub.currentPeriodEnd
         : user.verifiedUntil,
+    trial: {
+      eligible: trialEligible,
+      used: trialUsed,
+      active: isTrialActive,
+      plan: FREE_TRIAL_PLAN,
+      durationDays: FREE_TRIAL_DAYS,
+      referralBonusDays: TRIAL_REFERRAL_BONUS_DAYS,
+      maxBonusDays: TRIAL_MAX_BONUS_DAYS,
+      bonusDaysEarned,
+      endsAt: isTrialActive ? activeSub!.currentPeriodEnd.toISOString() : null,
+      daysRemaining: isTrialActive
+        ? Math.max(1, Math.ceil((activeSub!.currentPeriodEnd.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
+        : 0,
+    },
   };
 };
 
@@ -218,7 +260,9 @@ export const activatePlatformPlan = async (
   });
   const now = new Date();
   const base =
-    existing && existing.status === 'ACTIVE' && existing.currentPeriodEnd > now
+    existing &&
+    (existing.status === 'ACTIVE' || existing.status === 'TRIAL') &&
+    existing.currentPeriodEnd > now
       ? existing.currentPeriodEnd
       : now;
 
@@ -257,6 +301,178 @@ export const activatePlatformPlan = async (
     subscription: sub,
     planInfo: PLATFORM_PLANS[plan],
   };
+};
+
+export const activateFreeTrial = async (userId: string) => {
+  const now = new Date();
+  const periodEnd = new Date(now.getTime() + FREE_TRIAL_DAYS * 24 * 60 * 60 * 1000);
+
+  const sub = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { id: true, status: true, plan: true, role: true, verifiedUntil: true },
+    });
+    if (!user) throw new AppError('Usuario no encontrado', 404);
+    if (user.status !== 'ACTIVE') {
+      throw new AppError('Tu cuenta debe estar activa para solicitar la prueba gratuita.', 403);
+    }
+    if (getEffectivePlan(user.plan, user.role) !== 'FREE') {
+      throw new AppError('Ya cuentas con un plan activo superior al gratuito.', 400);
+    }
+
+    const alreadyClaimed = await tx.systemLog.findFirst({
+      where: { message: `TRIAL_CLAIMED:${userId}` },
+      select: { id: true },
+    });
+    if (alreadyClaimed) {
+      throw new AppError('Ya utilizaste tu prueba gratuita de Stellar Elite.', 409);
+    }
+
+    const existingSub = await tx.platformSubscription.findUnique({
+      where: { userId },
+      select: { status: true, currentPeriodEnd: true },
+    });
+    if (
+      existingSub &&
+      (existingSub.status === 'ACTIVE' || existingSub.status === 'TRIAL') &&
+      existingSub.currentPeriodEnd > now
+    ) {
+      throw new AppError('Ya tienes una suscripción o prueba activa.', 409);
+    }
+
+    const nextVerifiedUntil =
+      user.verifiedUntil && user.verifiedUntil > periodEnd ? user.verifiedUntil : periodEnd;
+
+    // Guard atómico contra doble clic / peticiones concurrentes
+    const updated = await tx.user.updateMany({
+      where: { id: userId, plan: 'FREE' },
+      data: { plan: FREE_TRIAL_PLAN, verifiedUntil: nextVerifiedUntil },
+    });
+    if (updated.count === 0) {
+      throw new AppError('Tu prueba gratuita ya fue activada o ya cuentas con un plan activo.', 409);
+    }
+
+    const createdSub = await tx.platformSubscription.upsert({
+      where: { userId },
+      update: {
+        plan: FREE_TRIAL_PLAN,
+        status: 'TRIAL',
+        currentPeriodEnd: periodEnd,
+        cancelledAt: null,
+      },
+      create: {
+        userId,
+        plan: FREE_TRIAL_PLAN,
+        status: 'TRIAL',
+        currentPeriodEnd: periodEnd,
+      },
+    });
+
+    await tx.systemLog.create({
+      data: {
+        level: 'INFO',
+        message: `TRIAL_CLAIMED:${userId}`,
+        context: JSON.stringify({
+          userId,
+          plan: FREE_TRIAL_PLAN,
+          durationDays: FREE_TRIAL_DAYS,
+          endsAt: periodEnd.toISOString(),
+        }),
+      },
+    });
+
+    return createdSub;
+  });
+
+  invalidateUserAuthCache(userId);
+
+  await prisma.notification.create({
+    data: {
+      userId,
+      type: 'plan_granted',
+      title: '✦ ¡Prueba gratis de Stellar Elite activada!',
+      message: `Tienes ${FREE_TRIAL_DAYS} días con acceso total a todos los beneficios. Invita amigos desde /invitar para sumar +${TRIAL_REFERRAL_BONUS_DAYS} días extra por cada invitación verificada.`,
+      referenceId: null,
+    },
+  }).catch(() => {});
+
+  return {
+    message: `¡Prueba gratis de ${FREE_TRIAL_DAYS} días de Stellar Elite activada! Invita amigos para sumar +${TRIAL_REFERRAL_BONUS_DAYS} días extra por cada invitación verificada.`,
+    subscription: sub,
+    planInfo: PLATFORM_PLANS[FREE_TRIAL_PLAN],
+  };
+};
+
+export const extendTrialForReferral = async (referrerId: string, referralId: string) => {
+  const now = new Date();
+  const result = await prisma.$transaction(async (tx) => {
+    const sub = await tx.platformSubscription.findUnique({ where: { userId: referrerId } });
+    if (!sub || sub.status !== 'TRIAL' || sub.currentPeriodEnd <= now) {
+      return { extended: false as const, reason: 'NO_ACTIVE_TRIAL' as const };
+    }
+
+    const existingBonus = await tx.systemLog.findFirst({
+      where: { message: `TRIAL_REFERRAL_BONUS:${referrerId}:${referralId}` },
+      select: { id: true },
+    });
+    if (existingBonus) {
+      return { extended: false as const, reason: 'ALREADY_APPLIED' as const };
+    }
+
+    const bonusCount = await tx.systemLog.count({
+      where: { message: { startsWith: `TRIAL_REFERRAL_BONUS:${referrerId}:` } },
+    });
+    if (bonusCount * TRIAL_REFERRAL_BONUS_DAYS >= TRIAL_MAX_BONUS_DAYS) {
+      return { extended: false as const, reason: 'CAP_REACHED' as const };
+    }
+
+    const newPeriodEnd = new Date(
+      sub.currentPeriodEnd.getTime() + TRIAL_REFERRAL_BONUS_DAYS * 24 * 60 * 60 * 1000
+    );
+
+    await tx.platformSubscription.update({
+      where: { userId: referrerId },
+      data: { currentPeriodEnd: newPeriodEnd },
+    });
+
+    if (sub.plan === 'STELLAR') {
+      const user = await tx.user.findUnique({
+        where: { id: referrerId },
+        select: { verifiedUntil: true },
+      });
+      if (!user?.verifiedUntil || user.verifiedUntil < newPeriodEnd) {
+        await tx.user.update({
+          where: { id: referrerId },
+          data: { verifiedUntil: newPeriodEnd },
+        });
+      }
+    }
+
+    await tx.systemLog.create({
+      data: {
+        level: 'INFO',
+        message: `TRIAL_REFERRAL_BONUS:${referrerId}:${referralId}`,
+        context: JSON.stringify({
+          userId: referrerId,
+          referralId,
+          bonusDays: TRIAL_REFERRAL_BONUS_DAYS,
+          newPeriodEnd: newPeriodEnd.toISOString(),
+        }),
+      },
+    });
+
+    return {
+      extended: true as const,
+      bonusDays: TRIAL_REFERRAL_BONUS_DAYS,
+      newPeriodEnd,
+    };
+  });
+
+  if (result.extended) {
+    invalidateUserAuthCache(referrerId);
+  }
+
+  return result;
 };
 
 export const cancelPlatformPlan = async (userId: string) => {
@@ -309,7 +525,7 @@ export const expireOutdatedSubscriptions = async () => {
     const now = new Date();
     const expiredSubs = await prisma.platformSubscription.findMany({
       where: {
-        status: 'ACTIVE',
+        status: { in: ['ACTIVE', 'TRIAL'] },
         currentPeriodEnd: { lt: now },
       },
       include: {

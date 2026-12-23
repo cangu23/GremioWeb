@@ -373,6 +373,35 @@ export default function InvitarPage() {
                 <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.5)' }}>Para ti y para tu amigo</div>
               </div>
             </div>
+
+            <div style={{
+              background: 'rgba(255, 255, 255, 0.03)',
+              border: '1px solid rgba(251, 191, 36, 0.35)',
+              borderRadius: '16px',
+              padding: '18px',
+              display: 'flex',
+              gap: '14px',
+              alignItems: 'center',
+            }}>
+              <div style={{
+                width: '46px',
+                height: '46px',
+                borderRadius: '12px',
+                background: 'linear-gradient(135deg, #FBBF24 0%, #D97706 100%)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '1.3rem',
+                flexShrink: 0,
+              }}>
+                💎
+              </div>
+              <div>
+                <div style={{ fontSize: '0.78rem', color: '#FBBF24', fontWeight: 700, textTransform: 'uppercase' }}>Bono de Prueba Gratis</div>
+                <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff' }}>+2 Días Stellar Elite</div>
+                <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.5)' }}>Por cada amigo verificado mientras tengas tu prueba activa (hasta +14 días)</div>
+              </div>
+            </div>
           </div>
         </section>
 

@@ -29,6 +29,7 @@ router.post('/missions/:id/claim', EcosystemController.claimMission);
 
 router.get('/plan', EcosystemController.getPlatformPlan);
 router.post('/plan/activate', EcosystemController.activatePlan);
+router.post('/plan/trial', stardustRateLimiter, EcosystemController.activateFreeTrial);
 router.post('/plan/cancel', EcosystemController.cancelPlan);
 
 router.get('/titles', EcosystemController.getUserTitles);

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { prisma } from '../../database/index';
 import { addStardust } from '../ecosystem/stardust.service';
 import { trackMissionProgress } from '../ecosystem/missions.service';
+import { extendTrialForReferral } from '../subscriptions/platform-subscriptions.service';
 import { isStaffRole, isAdminRole } from '@gremio-estelar/shared';
 import env from '../../config/env';
 
@@ -158,6 +159,9 @@ const awardReferralRewards = async (
     await trackMissionProgress(referrer.id, 'INVITE_FRIEND').catch(() => {});
     await addStardust(referrer.id, 50, 'REFERRAL_BONUS').catch(() => {});
     await addStardust(referred.id, 50, 'WELCOME_REFERRAL_BONUS').catch(() => {});
+    const trialBonus = await extendTrialForReferral(referrer.id, referralId).catch(() => ({
+      extended: false as const,
+    }));
 
     await prisma.referral.update({
       where: { id: referralId },
@@ -166,13 +170,16 @@ const awardReferralRewards = async (
 
     const nameRef = referrer.displayName || referrer.username;
     const nameNew = referred.displayName || referred.username;
+    const bonusSuffix = trialBonus.extended
+      ? ` y +${trialBonus.bonusDays} días extra en tu prueba Stellar Elite`
+      : '';
 
     await prisma.notification.create({
       data: {
         userId: referrer.id,
         type: 'referral_join',
         title: '✦ ¡Nuevo miembro invitado al Gremio!',
-        message: `@${nameNew} se unió con tu enlace y selló su inscripción. (+50 ⭐ Stardust)`,
+        message: `@${nameNew} se unió con tu enlace y selló su inscripción. (+50 ⭐ Stardust${bonusSuffix})`,
         referenceId: referred.id,
       },
     }).catch(() => {});
