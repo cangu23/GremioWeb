@@ -115,6 +115,22 @@ async function pingBot(target: BotTargetConfig): Promise<BotHealthRecord> {
     clearTimeout(timeoutId);
     const duration = Date.now() - start;
     const isOk = response.status >= 200 && response.status < 400;
+    const renderRouting = response.headers.get('x-render-routing')?.toLowerCase();
+
+    let status: BotHealthRecord['status'] = isOk
+      ? 'online'
+      : [502, 503, 504].includes(response.status)
+      ? 'waking_up'
+      : 'offline';
+    let error: string | undefined = isOk ? undefined : `HTTP ${response.status} ${response.statusText}`;
+
+    if (renderRouting === 'suspend') {
+      status = 'offline';
+      error = 'Servicio suspendido en Render (reactivar en dashboard.render.com)';
+    } else if (renderRouting === 'no-server') {
+      status = 'offline';
+      error = 'Servicio no encontrado en Render (revisar URL en variables de entorno)';
+    }
 
     const record: BotHealthRecord = {
       ...existing,
@@ -122,13 +138,9 @@ async function pingBot(target: BotTargetConfig): Promise<BotHealthRecord> {
       responseTimeMs: duration,
       lastCheckedAt: new Date().toISOString(),
       consecutiveFailures: isOk ? 0 : existing.consecutiveFailures + 1,
-      status: isOk
-        ? 'online'
-        : [502, 503, 504].includes(response.status)
-        ? 'waking_up'
-        : 'offline',
+      status,
       lastSuccessAt: isOk ? new Date().toISOString() : existing.lastSuccessAt,
-      error: isOk ? undefined : `HTTP ${response.status} ${response.statusText}`,
+      error,
     };
 
     botHealthMap.set(target.id, record);

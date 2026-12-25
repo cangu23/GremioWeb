@@ -2,6 +2,7 @@ import prisma from '../../database/prisma';
 import AppError from '../../errors/AppError';
 import { isStaffRole } from '@gremio-estelar/shared';
 import { invalidateUserAuthCache } from '../auth/authenticate';
+import { notifyBotSync } from '../bot-bridge/bot-bridge.service';
 
 export const FREE_TRIAL_PLAN = 'STELLAR' as const;
 export const FREE_TRIAL_DAYS = 7;
@@ -295,6 +296,7 @@ export const activatePlatformPlan = async (
   ]);
 
   invalidateUserAuthCache(userId);
+  notifyBotSync('plan_updated', userId);
 
   return {
     message: `¡Bienvenido al plan ${plan}! Tus beneficios y multiplicadores ya están activos por ${durationDays} días.`,
@@ -385,6 +387,7 @@ export const activateFreeTrial = async (userId: string) => {
   });
 
   invalidateUserAuthCache(userId);
+  notifyBotSync('plan_updated', userId);
 
   await prisma.notification.create({
     data: {
@@ -510,6 +513,7 @@ export const cancelPlatformPlan = async (userId: string) => {
     },
   });
   invalidateUserAuthCache(userId);
+  notifyBotSync('plan_updated', userId);
 
   return {
     message: 'Tu suscripción ha sido cancelada. Has vuelto al plan Explorer gratuito.',

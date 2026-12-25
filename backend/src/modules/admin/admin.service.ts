@@ -15,6 +15,7 @@ import { NOTIFICATION_TYPES, isStaffRole, hasAnyRole, getLevelFromXp, parseUserR
 import { activatePlatformPlan, PLATFORM_PLANS } from '../subscriptions/platform-subscriptions.service';
 
 import { hardDeleteUser } from '../users/user.service';
+import { notifyBotSync } from '../bot-bridge/bot-bridge.service';
 
 // ========== HELPERS ==========
 
@@ -384,6 +385,10 @@ export const updateUser = async (id: string, data: UpdateUserAdminInput, adminId
 
     }, ip);
 
+  }
+
+  if (data.role !== undefined || data.plan !== undefined) {
+    notifyBotSync('admin_updated', id);
   }
 
   return updated;
@@ -948,6 +953,8 @@ export const updateVtuber = async (id: string, data: UpdateVtuberAdminInput, adm
 
   }
 
+  notifyBotSync('admin_updated', updated.userId);
+
   return updated;
 
 };
@@ -1219,6 +1226,8 @@ export const updateStreamer = async (id: string, data: UpdateStreamerAdminInput,
     console.error('[Notifications] Error sending Streamer notification:', notifErr);
 
   }
+
+  notifyBotSync('admin_updated', updated.userId);
 
   return updated;
 

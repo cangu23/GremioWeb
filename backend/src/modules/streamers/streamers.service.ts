@@ -2,6 +2,7 @@ import { prisma } from '../../database';
 import { isVerifiedEffective, canUseAvatarGif, canUseBannerGif, canUseBannerImage, isAnimatedImageUrl, hasAnyRole } from '@gremio-estelar/shared';
 import AppError from '../../errors/AppError';
 import { checkSingleStreamer } from './stream-monitor.service';
+import { notifyBotSync } from '../bot-bridge/bot-bridge.service';
 import { isValidImageUrl } from '../../utils/sanitize';
 
 const isSafeExternalUrl = (url: string): boolean => {
@@ -301,6 +302,7 @@ export const updateMyStreamerProfile = async (userId: string, data: Record<strin
   if (profile.twitchUrl) {
     checkSingleStreamer(profile.id).catch(() => {});
   }
+  notifyBotSync('creator_updated', userId);
 
   return profile;
 };

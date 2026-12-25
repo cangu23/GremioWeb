@@ -59,6 +59,7 @@ const envSchema = z.object({
   TWITCH_CLIENT_SECRET: z.string().default(''),
   PAYPAL_WEBHOOK_ID: z.string().optional().default(''),
   KOFI_VERIFICATION_TOKEN: z.string().optional().default(''),
+  BOT_SYNC_SECRET: z.string().optional().default(''),
   RESEND_API_KEY: z.string().default(''),
   EMAIL_FROM: z.string().default('Gremio Estelar <noreply@gremioestelar.com>'),
   BOT_SENTINEL_ENABLED: z.preprocess(

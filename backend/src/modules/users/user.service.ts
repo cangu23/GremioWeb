@@ -1,5 +1,6 @@
 import AppError from '../../errors/AppError';
 import * as UserRepository from './user.repository';
+import { notifyBotSync } from '../bot-bridge/bot-bridge.service';
 import prisma from '../../database/prisma';
 import {
   UpdateUserPayload,
@@ -222,6 +223,16 @@ export const updateMe = async (userId: string, payload: UpdateUserPayload): Prom
   }
 
   trackMissionProgress(userId, 'NOTE_UPDATE').catch(() => {});
+
+  const touchedCreatorFields =
+    payload.twitchUrl !== undefined ||
+    payload.youtubeUrl !== undefined ||
+    payload.kickUrl !== undefined ||
+    payload.themeColor !== undefined ||
+    payload.displayName !== undefined;
+  if (touchedCreatorFields) {
+    notifyBotSync('creator_updated', userId);
+  }
 
   const { password, ...safeProfile } = updatedProfile;
   return safeProfile as UserProfile;

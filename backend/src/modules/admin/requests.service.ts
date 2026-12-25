@@ -4,6 +4,7 @@ import { prisma } from '../../database';
 import AppError from '../../errors/AppError';
 import { generateCode } from './codes.service';
 import * as NotificationsService from '../notifications/notifications.service';
+import { notifyBotSync } from '../bot-bridge/bot-bridge.service';
 import { parseUserRoles, isAdminRole, PRIVILEGED_STAFF_ROLES } from '@gremio-estelar/shared';
 
 const PRIVILEGED_REQUEST_ROLES = new Set<string>(PRIVILEGED_STAFF_ROLES);
@@ -270,6 +271,8 @@ export const approveRequest = async (id: string, adminId: string) => {
       referenceId: request.id,
     },
   });
+
+  notifyBotSync('creator_approved', request.userId);
 
   return {
     message: 'Postulación aprobada con éxito.',

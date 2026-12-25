@@ -1,5 +1,6 @@
 import prisma from '../../database/prisma';
 import { getEffectivePlan } from '../subscriptions/platform-subscriptions.service';
+import { notifyBotSync } from '../bot-bridge/bot-bridge.service';
 
 let isTableInitialized = false;
 const DISCORD_LINK_BONUS_REASON = 'DISCORD_LINK_BONUS';
@@ -125,6 +126,8 @@ export async function linkDiscordAccount(
     ]);
   }
 
+  notifyBotSync('discord_linked', userId);
+
   return {
     alreadyLinked: !isFirstTime,
     effectivePlan,
@@ -140,6 +143,7 @@ export async function unlinkDiscordAccount(userId: string): Promise<boolean> {
     await prisma.$executeRaw`
       DELETE FROM cuentas_vinculadas WHERE gremio_user_id = ${userId}
     `;
+    notifyBotSync('discord_unlinked', userId);
     return true;
   } catch (err) {
     console.error('Error al desvincular Discord:', err);

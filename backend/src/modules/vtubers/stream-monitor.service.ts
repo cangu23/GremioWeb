@@ -1,5 +1,6 @@
 import { prisma } from '../../database';
 import { checkLiveChannels, extractChannelName, isChannelLive } from '../../lib/twitch.service';
+import { isExternallyLive } from '../bot-bridge/bot-bridge.service';
 import env from '../../config/env';
 
 const CHECK_INTERVAL_MS = Math.max(60_000, Number(process.env.STREAM_MONITOR_INTERVAL_MS) || 5 * 60 * 1000); // 5 minutes
@@ -93,7 +94,7 @@ async function checkAllVTubers(): Promise<number> {
       if (nowLive && !entry.isLive) {
         newlyLiveIds.push(entry.profileId);
         newlyLiveKeys.push(channel);
-      } else if (!nowLive && entry.isLive) {
+      } else if (!nowLive && entry.isLive && !isExternallyLive(entry.profileId)) {
         newlyOfflineIds.push(entry.profileId);
         newlyOfflineKeys.push(channel);
       }

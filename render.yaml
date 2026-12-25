@@ -104,6 +104,9 @@ services:
         sync: false
       - key: EMAIL_FROM
         value: "Gremio Estelar <noreply@gremioestelar.com>"
+      # Puente privado Gremio Web <-> Mensajero Estelar (Discord Bot).
+      - key: BOT_SYNC_SECRET
+        sync: false
 
   # ===== MEDIA ENGINE (Python/FastAPI) =====
   - type: web
