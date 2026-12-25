@@ -72,8 +72,15 @@ function normalizeChannel(platform: BridgePlatform, input: string | null | undef
   }
   const mChan = raw.match(/youtube\.com\/channel\/(UC[a-zA-Z0-9_\-]{22})/i);
   if (mChan?.[1]) return mChan[1].toLowerCase();
-  const mHandle = raw.match(/(?:youtube\.com\/|youtu\.be\/)(@[a-zA-Z0-9_\-\.]+)/i);
-  if (mHandle?.[1]) return mHandle[1].toLowerCase();
+  const mHandle = raw.match(/(?:youtube\.com\/|youtu\.be\/)(@[^/?#\s]+)/i);
+  const handle = mHandle?.[1] || (raw.startsWith('@') ? raw : null);
+  if (handle) {
+    try {
+      return decodeURIComponent(handle).toLowerCase();
+    } catch {
+      return handle.toLowerCase();
+    }
+  }
   return raw.toLowerCase();
 }
 
@@ -122,6 +129,7 @@ export interface BridgeCreatorItem {
   youtubeUrl: string | null;
   kickUrl: string | null;
   themeColor: string | null;
+  avatarUrl: string | null;
   role: string;
   effectivePlan: string;
   discordId: string | null;
@@ -150,7 +158,7 @@ export async function getBotDirectory(): Promise<{
         user: { role: { contains: 'VTUBER' } },
       },
       include: {
-        user: { select: { id: true, username: true, role: true, plan: true } },
+        user: { select: { id: true, username: true, role: true, plan: true, avatarUrl: true } },
       },
     }),
     prisma.streamerProfile.findMany({
@@ -160,7 +168,7 @@ export async function getBotDirectory(): Promise<{
         user: { role: { contains: 'STREAMER' } },
       },
       include: {
-        user: { select: { id: true, username: true, role: true, plan: true } },
+        user: { select: { id: true, username: true, role: true, plan: true, avatarUrl: true } },
       },
     }),
     prisma
@@ -213,6 +221,7 @@ export async function getBotDirectory(): Promise<{
       youtubeUrl: v.youtubeUrl || null,
       kickUrl: v.kickUrl || null,
       themeColor: v.themeColor || null,
+      avatarUrl: v.avatarUrl || v.user.avatarUrl || null,
       role: v.user.role,
       effectivePlan: getEffectivePlan(v.user.plan, v.user.role),
       discordId: discordByUserId.get(v.userId) ?? null,
@@ -227,6 +236,7 @@ export async function getBotDirectory(): Promise<{
       prev.youtubeUrl = prev.youtubeUrl || s.youtubeUrl || null;
       prev.kickUrl = prev.kickUrl || s.kickUrl || null;
       prev.themeColor = prev.themeColor || s.themeColor || null;
+      prev.avatarUrl = prev.avatarUrl || s.avatarUrl || s.user.avatarUrl || null;
     } else {
       creatorMap.set(s.userId, {
         userId: s.userId,
@@ -238,6 +248,7 @@ export async function getBotDirectory(): Promise<{
         youtubeUrl: s.youtubeUrl || null,
         kickUrl: s.kickUrl || null,
         themeColor: s.themeColor || null,
+        avatarUrl: s.avatarUrl || s.user.avatarUrl || null,
         role: s.user.role,
         effectivePlan: getEffectivePlan(s.user.plan, s.user.role),
         discordId: discordByUserId.get(s.userId) ?? null,

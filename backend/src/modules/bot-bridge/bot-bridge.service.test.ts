@@ -8,9 +8,11 @@ const {
   mockSystemLogFindFirst,
   mockSystemLogCreate,
   mockUserFindUnique,
+  mockUserFindMany,
   mockUserUpdate,
   mockStardustCreate,
   mockNotificationCreate,
+  mockQueryRaw,
   mockTransaction,
   mockEnv,
 } = vi.hoisted(() => ({
@@ -21,9 +23,11 @@ const {
   mockSystemLogFindFirst: vi.fn(),
   mockSystemLogCreate: vi.fn(),
   mockUserFindUnique: vi.fn(),
+  mockUserFindMany: vi.fn(),
   mockUserUpdate: vi.fn(),
   mockStardustCreate: vi.fn(),
   mockNotificationCreate: vi.fn(),
+  mockQueryRaw: vi.fn(),
   mockTransaction: vi.fn(async (ops: any[]) => Promise.all(ops)),
   mockEnv: {
     BOT_SYNC_SECRET: 'super-secret-bot-key-123456',
@@ -43,9 +47,10 @@ vi.mock('../../database/prisma', () => ({
     vTuberProfile: { findMany: mockVtuberFindMany, update: mockVtuberUpdate },
     streamerProfile: { findMany: mockStreamerFindMany, update: mockStreamerUpdate },
     systemLog: { findFirst: mockSystemLogFindFirst, create: mockSystemLogCreate },
-    user: { findUnique: mockUserFindUnique, update: mockUserUpdate },
+    user: { findUnique: mockUserFindUnique, findMany: mockUserFindMany, update: mockUserUpdate },
     stardustTransaction: { create: mockStardustCreate },
     notification: { create: mockNotificationCreate },
+    $queryRaw: mockQueryRaw,
     $transaction: mockTransaction,
   },
 }));
@@ -56,6 +61,7 @@ vi.mock('../ecosystem/discord-link.service', () => ({ initDiscordLinkTable: vi.f
 
 import {
   clearExternalLiveState,
+  getBotDirectory,
   isExternallyLive,
   markExternalLive,
   recordStreamEnded,
@@ -153,5 +159,54 @@ describe('bot-bridge.service', () => {
     expect(dupRes.duplicate).toBe(true);
     expect(dupRes.rewarded).toBe(false);
     expect(mockTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('getBotDirectory incluye avatarUrl (perfil con fallback a user.avatarUrl)', async () => {
+    mockVtuberFindMany.mockResolvedValue([
+      {
+        userId: 'u-vt1',
+        displayName: 'Meiro',
+        twitchUrl: 'https://www.twitch.tv/meiro_kawa',
+        youtubeUrl: null,
+        kickUrl: 'https://kick.com/meiro_kawa',
+        themeColor: '#ff69b4',
+        avatarUrl: 'https://res.cloudinary.com/demo/meiro.webp',
+        user: { id: 'u-vt1', username: 'meiro', role: 'USER,VTUBER', plan: 'FREE', avatarUrl: 'https://example.com/user-meiro.png' },
+      },
+    ]);
+    mockStreamerFindMany.mockResolvedValue([
+      {
+        userId: 'u-st1',
+        displayName: 'J2Moon',
+        twitchUrl: 'https://www.twitch.tv/j2moonvr',
+        youtubeUrl: null,
+        kickUrl: 'https://kick.com/j2moonvr',
+        themeColor: '#8a2be2',
+        avatarUrl: null,
+        user: { id: 'u-st1', username: 'j2moon', role: 'USER,STREAMER', plan: 'ASTRO', avatarUrl: 'https://res.cloudinary.com/demo/j2.webp' },
+      },
+    ]);
+    mockQueryRaw.mockResolvedValue([]);
+    mockUserFindMany.mockResolvedValue([]);
+
+    const dir = await getBotDirectory();
+    expect(dir.creators).toHaveLength(2);
+    expect(dir.creators[0]?.avatarUrl).toBe('https://res.cloudinary.com/demo/meiro.webp');
+    expect(dir.creators[1]?.avatarUrl).toBe('https://res.cloudinary.com/demo/j2.webp');
+  });
+
+  it('reportLiveState reconoce handles Unicode de YouTube sin truncar', async () => {
+    mockVtuberFindMany.mockResolvedValue([
+      { id: 'v-guren', userId: 'u-guren', displayName: 'Guren_VT', youtubeUrl: 'https://www.youtube.com/@Guren_ryū' },
+    ]);
+    mockStreamerFindMany.mockResolvedValue([]);
+    mockVtuberUpdate.mockResolvedValue({});
+
+    const res = await reportLiveState({ platform: 'youtube', channel: '@Guren_ry%C5%AB', isLive: true });
+    expect(res).toEqual({ ok: true, updated: 1 });
+    expect(mockVtuberUpdate).toHaveBeenCalledWith({
+      where: { id: 'v-guren' },
+      data: expect.objectContaining({ isLive: true }),
+    });
   });
 });
