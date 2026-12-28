@@ -104,6 +104,8 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
   const [commentText, setCommentText] = useState('');
   const [commentMentionIds, setCommentMentionIds] = useState<string[]>([]);
   const [showCommentStickerPicker, setShowCommentStickerPicker] = useState(false);
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const [commentError, setCommentError] = useState('');
   const [loadingComments, setLoadingComments] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const [showReportModal, setShowReportModal] = useState(false);
@@ -303,9 +305,10 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
     setShowComments(!showComments);
   };
 
-  const handleComment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!commentText.trim()) return;
+  const submitComment = async () => {
+    if (!commentText.trim() || submittingComment) return;
+    setSubmittingComment(true);
+    setCommentError('');
     try {
       const newComment = await apiFetch(`/posts/${post.id}/comments`, {
         method: 'POST',
@@ -318,7 +321,18 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
       setCommentText('');
       setCommentMentionIds([]);
       post._count.comments++;
-    } catch {}
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'No se pudo enviar el comentario';
+      setCommentError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
+
+  const handleComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitComment();
   };
 
   const handleCommentLike = async (commentId: string, currentLiked?: boolean) => {
@@ -1237,56 +1251,80 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
             </div>
           )}
           {currentUserId && (
-            <form onSubmit={handleComment} style={{ display: 'flex', gap: '6px' }}>
-              <div style={{ flex: 1 }}>
-                <MentionInput
-                  value={commentText}
-                  onChange={setCommentText}
-                  onMentionsChange={setCommentMentionIds}
-                  placeholder="Escribe un comentario..."
-                  maxLength={500}
-                  minHeight="auto"
-                  style={{ padding: '7px 10px', fontSize: '0.82rem', minHeight: '34px' }}
-                />
-              </div>
-              <div style={{ display: 'flex', gap: '4px', alignItems: 'flex-end' }}>
-                <div style={{ position: 'relative' }}>
-                  <button
-                    type="button"
-                    onClick={() => setShowCommentStickerPicker(!showCommentStickerPicker)}
-                    title="Añadir sticker"
-                    style={{
-                      width: '34px', height: '34px', flexShrink: 0,
-                      borderRadius: '8px', border: '1px solid rgba(255,255,255,0.06)',
-                      cursor: 'pointer',
-                      background: showCommentStickerPicker ? 'rgba(138,43,226,0.1)' : 'rgba(255,255,255,0.04)',
-                      color: showCommentStickerPicker ? 'var(--primary)' : 'var(--text-muted)',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      transition: 'all 0.15s',
+            <>
+              <form onSubmit={handleComment} style={{ display: 'flex', gap: '6px' }}>
+                <div style={{ flex: 1 }}>
+                  <MentionInput
+                    value={commentText}
+                    onChange={(val) => {
+                      setCommentText(val);
+                      if (commentError) setCommentError('');
                     }}
-                    onMouseOver={e => { e.currentTarget.style.background = 'rgba(138,43,226,0.08)'; e.currentTarget.style.color = 'var(--primary)'; }}
-                    onMouseOut={e => { if (!showCommentStickerPicker) { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = 'var(--text-muted)'; } }}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" />
-                    </svg>
-                  </button>
-                  {showCommentStickerPicker && (
-                    <div style={{ position: 'absolute', bottom: '100%', right: 0, marginBottom: '8px', zIndex: 100 }}>
-                      <StickerPicker
-                        onSelect={(sticker) => {
-                          const ins = sticker.isNativeEmoji || !sticker.imageUrl ? sticker.name : `:${sticker.name}:`;
-                          setCommentText(prev => prev ? `${prev} ${ins} ` : `${ins} `);
-                          setShowCommentStickerPicker(false);
-                        }}
-                        onClose={() => setShowCommentStickerPicker(false)}
-                      />
-                    </div>
-                  )}
+                    onMentionsChange={setCommentMentionIds}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                        e.preventDefault();
+                        void submitComment();
+                      }
+                    }}
+                    placeholder="Escribe un comentario..."
+                    maxLength={500}
+                    minHeight="auto"
+                    style={{ padding: '7px 10px', fontSize: '0.82rem', minHeight: '34px' }}
+                  />
                 </div>
-                <button type="submit" className="btn" style={{ padding: '7px 14px', fontSize: '0.82rem', height: '34px' }} disabled={!commentText.trim()}>Enviar</button>
-              </div>
-            </form>
+                <div style={{ display: 'flex', gap: '4px', alignItems: 'flex-end' }}>
+                  <div style={{ position: 'relative' }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowCommentStickerPicker(!showCommentStickerPicker)}
+                      title="Añadir sticker"
+                      style={{
+                        width: '34px', height: '34px', flexShrink: 0,
+                        borderRadius: '8px', border: '1px solid rgba(255,255,255,0.06)',
+                        cursor: 'pointer',
+                        background: showCommentStickerPicker ? 'rgba(138,43,226,0.1)' : 'rgba(255,255,255,0.04)',
+                        color: showCommentStickerPicker ? 'var(--primary)' : 'var(--text-muted)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        transition: 'all 0.15s',
+                      }}
+                      onMouseOver={e => { e.currentTarget.style.background = 'rgba(138,43,226,0.08)'; e.currentTarget.style.color = 'var(--primary)'; }}
+                      onMouseOut={e => { if (!showCommentStickerPicker) { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = 'var(--text-muted)'; } }}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" />
+                      </svg>
+                    </button>
+                    {showCommentStickerPicker && (
+                      <div style={{ position: 'absolute', bottom: '100%', right: 0, marginBottom: '8px', zIndex: 100 }}>
+                        <StickerPicker
+                          onSelect={(sticker) => {
+                            const ins = sticker.isNativeEmoji || !sticker.imageUrl ? sticker.name : `:${sticker.name}:`;
+                            setCommentText(prev => prev ? `${prev} ${ins} ` : `${ins} `);
+                            if (commentError) setCommentError('');
+                            setShowCommentStickerPicker(false);
+                          }}
+                          onClose={() => setShowCommentStickerPicker(false)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="submit"
+                    className="btn"
+                    style={{ padding: '7px 14px', fontSize: '0.82rem', height: '34px' }}
+                    disabled={!commentText.trim() || submittingComment}
+                  >
+                    {submittingComment ? 'Enviando...' : 'Enviar'}
+                  </button>
+                </div>
+              </form>
+              {commentError && (
+                <div style={{ marginTop: '6px', fontSize: '0.78rem', color: 'var(--error, #ff4d4f)' }}>
+                  {commentError}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

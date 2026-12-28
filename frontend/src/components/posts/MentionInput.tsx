@@ -44,6 +44,8 @@ interface MentionInputProps {
   className?: string;
   style?: React.CSSProperties;
   disabled?: boolean;
+  onPaste?: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
 }
 
 // ==========================================================================
@@ -59,6 +61,8 @@ export default function MentionInput({
   className,
   style,
   disabled = false,
+  onPaste,
+  onKeyDown,
 }: MentionInputProps) {
   const [mentionSearch, setMentionSearch] = useState('');  // Text after trigger (@ or #)
   const [triggerType, setTriggerType] = useState<'mention' | 'hashtag' | null>(null);
@@ -215,10 +219,16 @@ export default function MentionInput({
 
   // Keyboard navigation for autocomplete dropdown
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!showMentions) return;
+    if (!showMentions) {
+      onKeyDown?.(e);
+      return;
+    }
 
     const listLength = triggerType === 'hashtag' ? hashtagResults.length : mentionResults.length;
-    if (listLength === 0) return;
+    if (listLength === 0) {
+      onKeyDown?.(e);
+      return;
+    }
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -239,6 +249,10 @@ export default function MentionInput({
       setShowMentions(false);
       setTriggerType(null);
       setMentionStart(-1);
+    }
+
+    if (!e.defaultPrevented) {
+      onKeyDown?.(e);
     }
   };
 
@@ -275,6 +289,7 @@ export default function MentionInput({
         onChange={handleChange}
         onSelect={handleSelect}
         onKeyDown={handleKeyDown}
+        onPaste={onPaste}
         maxLength={maxLength}
         disabled={disabled}
       />

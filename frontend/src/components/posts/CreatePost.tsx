@@ -1,14 +1,15 @@
 'use client';
 
 import { useState, useRef } from 'react';
-import { apiFetch, getAccessToken } from '@/lib/api';
+import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { useRouter } from 'next/navigation';
 import UserAvatar from '@/components/ui/UserAvatar';
 import MentionInput from './MentionInput';
-import StickerPicker from '@/components/ui/StickerPicker';
+import StickerPicker, { type StickerData } from '@/components/ui/StickerPicker';
+import { partitionContentTokens, useStickersCache } from '@/lib/content-renderer';
 import { useSocketMedia } from '@/lib/hooks/useSocketMedia';
-import type { CreatePostData } from '@gremio-estelar/shared';
+import { canUseAvatarGif, type CreatePostData } from '@gremio-estelar/shared';
 
 // ==========================================================================
 // Types
@@ -45,14 +46,27 @@ const UploadIcon = () => (
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_SIZE = 5 * 1024 * 1024;
 
-function validateImage(file: File): string | null {
+function validateImage(file: File, canUseGif: boolean): string | null {
   if (!ALLOWED_TYPES.includes(file.type)) {
     return 'Formato no soportado. Usa JPEG, PNG, WebP o GIF.';
   }
   if (file.size > MAX_SIZE) {
     return 'La imagen es muy grande. Máximo 5 MB.';
   }
+  if (file.type === 'image/gif' && !canUseGif) {
+    return 'Los GIFs en publicaciones requieren Plan Astro o superior.';
+  }
   return null;
+}
+
+export function removeStickerFromContent(text: string, name: string): string {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`:${escaped}:`, 'i');
+  return text
+    .replace(pattern, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 // ==========================================================================
@@ -77,21 +91,45 @@ export default function CreatePost({
   const [isDragOver, setIsDragOver] = useState(false);
   const [mentionIds, setMentionIds] = useState<string[]>([]);
   const [showStickerPicker, setShowStickerPicker] = useState(false);
-  const [selectedSticker, setSelectedSticker] = useState<{ imageUrl: string; name: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { uploadAndWait } = useSocketMedia();
+  const stickersMap = useStickersCache();
+  const canUseGif = canUseAvatarGif(user?.plan, user?.role);
+  const { stickers: previewStickers } = partitionContentTokens(content, stickersMap);
 
   const processImageFile = (file: File) => {
-    const validationError = validateImage(file);
+    const validationError = validateImage(file, canUseGif);
     if (validationError) {
       setError(validationError);
       return false;
     }
+    if (imagePreview) URL.revokeObjectURL(imagePreview);
     setSelectedImage(file);
     setImagePreview(URL.createObjectURL(file));
     setError('');
     return true;
+  };
+
+  const handleSelectSticker = (sticker: StickerData) => {
+    const ins = sticker.isNativeEmoji || !sticker.imageUrl ? sticker.name : `:${sticker.name}:`;
+    setContent(prev => (prev ? `${prev} ${ins} ` : `${ins} `));
+    setShowStickerPicker(false);
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imageItem = items.find(item => item.type.startsWith('image/'));
+    if (!imageItem) return;
+    const file = imageItem.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    if (!user) { router.push('/login'); return; }
+    if (imagePreview) {
+      setError('Ya tienes una imagen seleccionada. Elimínala primero para pegar otra.');
+      return;
+    }
+    processImageFile(file);
   };
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -131,22 +169,19 @@ export default function CreatePost({
     if (imagePreview) URL.revokeObjectURL(imagePreview);
     setSelectedImage(null);
     setImagePreview(null);
-    setSelectedSticker(null);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitPost = async () => {
     if (!user) { router.push('/login'); return; }
-    if (!content.trim() && !selectedImage && !selectedSticker) return;
+    if (posting || uploadingImage) return;
+    if (!content.trim() && !selectedImage) return;
 
     setPosting(true);
     setError('');
 
     try {
       let mediaUrl: string | undefined;
-      if (selectedSticker) {
-        mediaUrl = selectedSticker.imageUrl;
-      } else if (selectedImage) {
+      if (selectedImage) {
         setUploadingImage(true);
         setProcessingImage(true);
         try {
@@ -171,7 +206,6 @@ export default function CreatePost({
       setContent('');
       setMentionIds([]);
       removeImage();
-      setSelectedSticker(null);
       onRefreshTrending?.();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Error al publicar');
@@ -180,6 +214,62 @@ export default function CreatePost({
       setUploadingImage(false);
       setProcessingImage(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitPost();
+  };
+
+  const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      void submitPost();
+    }
+  };
+
+  const renderStickerPreview = (size: number) => {
+    if (previewStickers.length === 0) return null;
+    return (
+      <div style={{
+        display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px',
+        marginBottom: compact ? '8px' : '12px',
+      }}>
+        {previewStickers.map((sticker, idx) => (
+          <div
+            key={`${sticker.id}-${idx}`}
+            style={{
+              position: 'relative', borderRadius: '10px', padding: '6px',
+              border: '1px solid rgba(138,43,226,0.25)',
+              background: 'rgba(138,43,226,0.06)',
+            }}
+          >
+            <img
+              src={sticker.imageUrl}
+              alt={`:${sticker.name}:`}
+              title={`:${sticker.name}:`}
+              style={{
+                width: `${size}px`, height: `${size}px`,
+                objectFit: 'contain', display: 'block', borderRadius: '8px',
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => setContent(prev => removeStickerFromContent(prev, sticker.name))}
+              title="Quitar sticker"
+              style={{
+                position: 'absolute', top: '-6px', right: '-6px',
+                width: '20px', height: '20px', borderRadius: '50%',
+                border: '1px solid rgba(255,255,255,0.2)', cursor: 'pointer',
+                background: 'rgba(15,15,24,0.9)', color: '#fff',
+                fontSize: '0.68rem', lineHeight: 1,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}
+            >✕</button>
+          </div>
+        ))}
+      </div>
+    );
   };
 
   // Derived user info
@@ -198,7 +288,25 @@ export default function CreatePost({
             {error}
           </div>
         )}
-        <form onSubmit={handleSubmit}>
+        <form
+          onSubmit={handleSubmit}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          style={{ position: 'relative' }}
+        >
+          {isDragOver && (
+            <div style={{
+              position: 'absolute', inset: '-8px', zIndex: 10,
+              borderRadius: '12px', border: '2px dashed var(--primary)',
+              background: 'rgba(139,92,246,0.08)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              gap: '8px', pointerEvents: 'none', backdropFilter: 'blur(2px)',
+              color: 'var(--primary)', fontWeight: 600, fontSize: '0.9rem',
+            }}>
+              Suelta tu imagen aquí (máx. 5 MB)
+            </div>
+          )}
           <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
             {/* Avatar */}
             <UserAvatar
@@ -213,6 +321,8 @@ export default function CreatePost({
                 value={content}
                 onChange={setContent}
                 onMentionsChange={setMentionIds}
+                onPaste={handlePaste}
+                onKeyDown={handleTextareaKeyDown}
                 placeholder={placeholder || '¿Qué está pasando, estelar? ✦'}
                 maxLength={2000}
                 minHeight="48px"
@@ -223,35 +333,7 @@ export default function CreatePost({
                 }}
               />
 
-              {/* Sticker preview */}
-              {selectedSticker && (
-                <div style={{
-                  position: 'relative', marginBottom: '8px', borderRadius: '10px',
-                  overflow: 'hidden', border: '1px solid rgba(138,43,226,0.2)',
-                  padding: '12px', textAlign: 'center',
-                  background: 'rgba(138,43,226,0.04)',
-                }}>
-                  <img
-                    src={selectedSticker.imageUrl} alt={selectedSticker.name}
-                    style={{ maxWidth: '120px', maxHeight: '120px', objectFit: 'contain' }}
-                  />
-                  <div style={{
-                    fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '4px',
-                  }}>
-                    :{selectedSticker.name}:
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedSticker(null)}
-                    style={{
-                      position: 'absolute', top: '6px', right: '6px', width: '24px', height: '24px',
-                      borderRadius: '50%', border: 'none', cursor: 'pointer',
-                      background: 'rgba(0,0,0,0.7)', color: 'white', fontSize: '0.75rem',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    }}
-                  >✕</button>
-                </div>
-              )}
+              {renderStickerPreview(64)}
 
               {imagePreview && (
                 <div style={{
@@ -333,11 +415,7 @@ export default function CreatePost({
                     {showStickerPicker && (
                       <div style={{ position: 'absolute', bottom: '100%', left: 0, marginBottom: '8px', zIndex: 100 }}>
                         <StickerPicker
-                          onSelect={(sticker) => {
-                            const ins = sticker.isNativeEmoji || !sticker.imageUrl ? sticker.name : `:${sticker.name}:`;
-                            setContent(prev => (prev ? `${prev} ${ins} ` : `${ins} `));
-                            setShowStickerPicker(false);
-                          }}
+                          onSelect={handleSelectSticker}
                           onClose={() => setShowStickerPicker(false)}
                         />
                       </div>
@@ -348,7 +426,7 @@ export default function CreatePost({
                 <button
                   type="submit"
                   className="btn"
-                  disabled={(!content.trim() && !selectedImage && !selectedSticker) || posting || uploadingImage}
+                  disabled={(!content.trim() && !selectedImage) || posting || uploadingImage}
                   style={{ padding: '7px 18px', fontSize: '0.82rem' }}
                 >
                   {processingImage ? 'Procesando imagen...' : uploadingImage ? 'Subiendo...' : posting ? 'Publicando...' : 'Publicar'}
@@ -402,7 +480,9 @@ export default function CreatePost({
           value={content}
           onChange={setContent}
           onMentionsChange={setMentionIds}
-          placeholder={placeholder || (user ? 'Arrastra una imagen o escribe algo... Comparte con la comunidad ✦' : 'Inicia sesión para publicar...')}
+          onPaste={handlePaste}
+          onKeyDown={handleTextareaKeyDown}
+          placeholder={placeholder || (user ? 'Arrastra o pega una imagen, o escribe algo... Comparte con la comunidad ✦' : 'Inicia sesión para publicar...')}
           maxLength={2000}
           minHeight="80px"
           style={{
@@ -411,39 +491,7 @@ export default function CreatePost({
           disabled={!user}
         />
 
-        {/* Sticker preview (full mode) */}
-        {selectedSticker && (
-          <div style={{
-            position: 'relative', marginBottom: '12px', borderRadius: '12px',
-            border: '1px solid rgba(138,43,226,0.2)',
-            padding: '16px', textAlign: 'center',
-            background: 'rgba(138,43,226,0.04)',
-          }}>
-            <img
-              src={selectedSticker.imageUrl} alt={selectedSticker.name}
-              style={{ maxWidth: '150px', maxHeight: '150px', objectFit: 'contain' }}
-            />
-            <div style={{
-              fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px',
-            }}>
-              Sticker: :{selectedSticker.name}:
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedSticker(null)}
-              style={{
-                position: 'absolute', top: '8px', right: '8px', width: '28px', height: '28px',
-                borderRadius: '50%', border: 'none', cursor: 'pointer',
-                background: 'rgba(0,0,0,0.7)', color: 'white', fontSize: '0.9rem',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                transition: 'background 0.2s',
-              }}
-              onMouseOver={e => (e.currentTarget.style.background = 'rgba(255,77,79,0.8)')}
-              onMouseOut={e => (e.currentTarget.style.background = 'rgba(0,0,0,0.7)')}
-              title="Quitar sticker"
-            >✕</button>
-          </div>
-        )}
+        {renderStickerPreview(76)}
 
         {imagePreview && (
           <div style={{
@@ -525,10 +573,7 @@ export default function CreatePost({
                   {showStickerPicker && (
                     <div style={{ position: 'absolute', bottom: '100%', left: 0, marginBottom: '8px', zIndex: 100 }}>
                       <StickerPicker
-                        onSelect={(sticker) => {
-                          setContent(prev => (prev ? `${prev} :${sticker.name}: ` : `:${sticker.name}: `));
-                          setShowStickerPicker(false);
-                        }}
+                        onSelect={handleSelectSticker}
                         onClose={() => setShowStickerPicker(false)}
                       />
                     </div>
@@ -543,7 +588,7 @@ export default function CreatePost({
           <button
             type="submit"
             className="btn"
-            disabled={!user || (!content.trim() && !selectedImage && !selectedSticker) || posting || uploadingImage}
+            disabled={!user || (!content.trim() && !selectedImage) || posting || uploadingImage}
             style={{ padding: '10px 24px' }}
           >
             {processingImage ? 'Procesando imagen...' : uploadingImage ? 'Subiendo imagen...' : posting ? 'Publicando...' : 'Publicar'}
