@@ -745,6 +745,7 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
                   objectFit: 'contain',
                   display: 'block',
                   cursor: 'pointer',
+                  borderRadius: '10px',
                   filter: 'drop-shadow(0 4px 12px rgba(0,0,0,0.4))',
                 }}
                 onClick={() => setLightboxImage(post.mediaUrl!)}
@@ -1176,7 +1177,7 @@ export default function PostCard({ post, onLike, currentUserId, currentUserRole,
 
                     {/* Comment Content */}
                     <p style={{ margin: '4px 0 0', fontSize: '0.85rem', lineHeight: 1.45, color: 'var(--text)' }}>
-                      {renderContentWithMentions(comment.content)}
+                      {renderContentWithMentions(comment.content, undefined, undefined, 80)}
                     </p>
 
                     {/* Media attachment */}

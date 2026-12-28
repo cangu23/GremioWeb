@@ -110,6 +110,60 @@ export function useStickersCache() {
   return stickersMap;
 }
 
+export function partitionContentTokens(
+  text: string,
+  stickersMap: Record<string, CustomSticker> | null
+): { inlineParts: string[]; stickers: CustomSticker[]; hasText: boolean } {
+  const parts = text.split(/(#[\p{L}\p{N}_]+|@[\w.]+|:[a-zA-Z0-9_.-]+:)/gu);
+  const rawInline: string[] = [];
+  const stickers: CustomSticker[] = [];
+
+  for (const part of parts) {
+    if (part.startsWith(':') && part.endsWith(':') && part.length > 2) {
+      const code = part.slice(1, -1).toLowerCase();
+      const custom = !STANDARD_EMOJIS[code] ? stickersMap?.[code] : undefined;
+      if (custom && custom.type !== 'emoji') {
+        stickers.push(custom);
+        continue;
+      }
+    }
+    rawInline.push(part);
+  }
+
+  let inlineParts = rawInline;
+  if (stickers.length > 0) {
+    const isToken = (p: string) =>
+      (p.startsWith('#') && p.length > 1) ||
+      (p.startsWith('@') && p.length > 1) ||
+      (p.startsWith(':') && p.endsWith(':') && p.length > 2);
+
+    const merged: string[] = [];
+    for (const part of rawInline) {
+      if (!part) continue;
+      if (!isToken(part) && merged.length > 0 && !isToken(merged[merged.length - 1])) {
+        merged[merged.length - 1] += part;
+      } else {
+        merged.push(part);
+      }
+    }
+
+    inlineParts = merged.map(p =>
+      isToken(p) ? p : p.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n')
+    );
+
+    if (inlineParts.length > 0 && !isToken(inlineParts[0])) {
+      inlineParts[0] = inlineParts[0].trimStart();
+    }
+    if (inlineParts.length > 0 && !isToken(inlineParts[inlineParts.length - 1])) {
+      inlineParts[inlineParts.length - 1] = inlineParts[inlineParts.length - 1].trimEnd();
+    }
+    inlineParts = inlineParts.filter(p => p.length > 0);
+  }
+
+  const hasText = inlineParts.some(p => p.trim().length > 0);
+  return { inlineParts, stickers, hasText };
+}
+
 // ==========================================================================
 // Main Content Renderer (Mentions, Hashtags, Emojis & Custom Stickers)
 // ==========================================================================
@@ -128,10 +182,9 @@ export function renderFormattedContent(
     loadStickersCache();
   }
 
-  // Split by hashtags (#tag), mentions (@user), and shortcodes (:name:)
-  const parts = text.split(/(#[\p{L}\p{N}_]+|@[\w.]+|:[a-zA-Z0-9_.-]+:)/gu);
+  const { inlineParts, stickers, hasText } = partitionContentTokens(text, globalStickersMap);
 
-  return parts.map((part, i) => {
+  const nodes: React.ReactNode[] = inlineParts.map((part, i) => {
     // 1. Hashtags (#tag)
     if (part.startsWith('#') && part.length > 1) {
       const tag = part.slice(1);
@@ -174,13 +227,12 @@ export function renderFormattedContent(
         return <span key={i} title={part} style={{ margin: '0 1px', fontSize: '1.1em' }}>{STANDARD_EMOJIS[code]}</span>;
       }
 
-      // b) Check custom stickers/emojis from database cache
+      // b) Check custom inline emojis from database cache
       if (globalStickersMap && globalStickersMap[code]) {
         const custom = globalStickersMap[code];
-        const isEmoji = custom.type === 'emoji';
         const customSize = options?.stickerSize
           ? (typeof options.stickerSize === 'number' ? `${options.stickerSize}px` : options.stickerSize)
-          : (isEmoji ? '1.5em' : '72px');
+          : '1.5em';
         return (
           <img
             key={i}
@@ -190,10 +242,10 @@ export function renderFormattedContent(
             style={{
               width: customSize,
               height: customSize,
-              verticalAlign: isEmoji ? '-0.25em' : 'middle',
+              verticalAlign: '-0.25em',
               objectFit: 'contain',
               display: 'inline-block',
-              margin: isEmoji ? '0 2px' : '4px 6px',
+              margin: '0 2px',
             }}
           />
         );
@@ -225,6 +277,44 @@ export function renderFormattedContent(
     // Regular text
     return part;
   });
+
+  // Render full stickers below text inside a flex span (callers wrap output in <p>)
+  if (stickers.length > 0) {
+    const stickerDim = options?.stickerSize
+      ? (typeof options.stickerSize === 'number' ? `${options.stickerSize}px` : options.stickerSize)
+      : '96px';
+    nodes.push(
+      <span
+        key="sticker-tray"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: '8px',
+          marginTop: hasText ? '10px' : '0',
+        }}
+      >
+        {stickers.map((custom, idx) => (
+          <img
+            key={`sticker-${custom.id}-${idx}`}
+            src={custom.imageUrl}
+            alt={`:${custom.name}:`}
+            title={`:${custom.name}:`}
+            style={{
+              width: stickerDim,
+              height: stickerDim,
+              objectFit: 'contain',
+              display: 'block',
+              borderRadius: '10px',
+              filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.35))',
+            }}
+          />
+        ))}
+      </span>
+    );
+  }
+
+  return nodes;
 }
 
 // ==========================================================================
@@ -256,7 +346,7 @@ export function FormattedText({
   options,
 }: {
   text: string;
-  options?: { hashtagLink?: string; mentionLinkPrefix?: string };
+  options?: { hashtagLink?: string; mentionLinkPrefix?: string; stickerSize?: string | number };
 }) {
   useStickersCache();
   return <>{renderFormattedContent(text, options)}</>;

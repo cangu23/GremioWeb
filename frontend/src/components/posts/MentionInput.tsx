@@ -463,8 +463,9 @@ export function renderContentWithMentions(
   text: string,
   hashtagLink?: string,
   mentionLinkPrefix?: string,
+  stickerSize?: string | number,
 ) {
-  return renderFormattedContent(text, { hashtagLink, mentionLinkPrefix });
+  return renderFormattedContent(text, { hashtagLink, mentionLinkPrefix, stickerSize });
 }
 
 // ==========================================================================
