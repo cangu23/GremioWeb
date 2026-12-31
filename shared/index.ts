@@ -23,4 +23,5 @@ export * from './payments';
 export * from './posts';
 export * from './vtuber-survey';
 export * from './applications';
+export * from './commissions';
 export * from './types';

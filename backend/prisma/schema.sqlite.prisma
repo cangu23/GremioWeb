@@ -157,6 +157,11 @@ model User {
   referralsGiven   Referral[] @relation("referrerRelation")
   referralReceived Referral?  @relation("referredUserRelation")
 
+  // Comisiones Estelares (Artistas & Pedidos)
+  artistProfile          ArtistProfile?
+  commissionsRequested   CommissionOrder[]  @relation("commissionClient")
+  commissionReviewsGiven CommissionReview[] @relation("commissionReviewer")
+
   @@index([username])
   @@index([xp])
   @@index([status])
@@ -1180,6 +1185,123 @@ model Referral {
   @@index([referrerId])
   @@index([ipHash])
   @@index([status])
+}
+
+// ========== COMISIONES ESTELARES (ARTISTAS, SERVICIOS, COLA WIP) ==========
+
+model ArtistProfile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  displayName      String
+  tagline          String?
+  bio              String?
+  avatarUrl        String?
+  bannerUrl        String?
+  themeColor       String?
+  specialties      String?  // JSON array de categorías (LIVE2D, EMOTES, etc.)
+  commissionStatus String   @default("OPEN") // OPEN, WAITLIST, CLOSED
+  totalSlots       Int      @default(5)
+  paymentInfo      String?  // PayPal.me, Ko-fi o instrucciones directas (0% comisión)
+  termsOfService   String?
+  portfolioUrls    String?  // JSON array de URLs de galería
+  twitterUrl       String?
+  kofiUrl          String?
+  websiteUrl       String?
+  discordTag       String?
+  isVerified       Boolean  @default(false)
+  isFeatured       Boolean  @default(false)
+  isHidden         Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  services    CommissionService[]
+  commissions CommissionOrder[]
+  reviews     CommissionReview[]
+
+  @@index([commissionStatus])
+  @@index([isFeatured])
+  @@index([isHidden])
+}
+
+model CommissionService {
+  id            String   @id @default(cuid())
+  artistId      String
+  title         String
+  category      String   @default("OTHER")
+  description   String
+  priceUsd      Float
+  currency      String   @default("USD")
+  deliveryDays  Int      @default(7)
+  coverImageUrl String?
+  sampleImages  String?  // JSON array de URLs
+  extras        String?  // JSON array de { label, priceUsd }
+  isActive      Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  artist ArtistProfile     @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  orders CommissionOrder[]
+
+  @@index([artistId])
+  @@index([category])
+  @@index([isActive])
+}
+
+model CommissionOrder {
+  id                String    @id @default(cuid())
+  artistId          String
+  serviceId         String?
+  clientId          String
+  title             String
+  category          String    @default("OTHER")
+  brief             String
+  referenceUrls     String?   // JSON array de URLs
+  selectedExtras    String?   // JSON array de { label, priceUsd }
+  agreedPriceUsd    Float
+  currency          String    @default("USD")
+  status            String    @default("REQUESTED") // REQUESTED, ACCEPTED, PAID, SKETCH, IN_PROGRESS, REVIEW, COMPLETED, CANCELLED
+  progressPercent   Int       @default(0)
+  paymentConfirmed  Boolean   @default(false)
+  isPublicInQueue   Boolean   @default(true)
+  isAnonymousClient Boolean   @default(false)
+  wipUpdates        String?   // JSON array de WipUpdateItem
+  finalDeliveryUrl  String?
+  artistNote        String?
+  clientNote        String?
+  creditOnProfile   Boolean   @default(true)
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  artist  ArtistProfile      @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  service CommissionService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  client  User               @relation("commissionClient", fields: [clientId], references: [id], onDelete: Cascade)
+  review  CommissionReview?
+
+  @@index([artistId, status])
+  @@index([clientId, status])
+  @@index([status])
+}
+
+model CommissionReview {
+  id               String   @id @default(cuid())
+  orderId          String   @unique
+  artistId         String
+  clientId         String
+  rating           Int
+  comment          String?
+  showcaseImageUrl String?
+  createdAt        DateTime @default(now())
+
+  order  CommissionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  artist ArtistProfile   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  client User            @relation("commissionReviewer", fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([artistId])
+  @@index([clientId])
 }
 
 

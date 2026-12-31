@@ -246,6 +246,22 @@ export const approveRequest = async (id: string, adminId: string) => {
         update: profilePayload,
       });
     }
+  } else if (type === 'ARTIST') {
+    await prisma.artistProfile.upsert({
+      where: { userId: request.userId },
+      create: {
+        userId: request.userId,
+        displayName: request.displayName,
+        bio: request.description || null,
+        avatarUrl: request.avatarUrl || null,
+        isVerified: true,
+        isHidden: false,
+      },
+      update: {
+        isVerified: true,
+        isHidden: false,
+      },
+    });
   }
 
   // Log admin action

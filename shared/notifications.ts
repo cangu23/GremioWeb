@@ -31,6 +31,12 @@ export const NOTIFICATION_TYPES = {
   // Admin grants
   PLAN_GRANTED: 'plan_granted',
   PLAN_REVOKED: 'plan_revoked',
+
+  // Comisiones Estelares
+  COMMISSION_REQUEST: 'commission_request',
+  COMMISSION_UPDATE: 'commission_update',
+  COMMISSION_WIP: 'commission_wip',
+  COMMISSION_REVIEW: 'commission_review',
 } as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[keyof typeof NOTIFICATION_TYPES];

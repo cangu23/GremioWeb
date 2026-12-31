@@ -33,6 +33,7 @@ import newsRoutes from './modules/news/news.routes';
 import creatorRoutes from './modules/creators/creator-codes.routes';
 import referralRoutes from './modules/referrals/referral.routes';
 import botBridgeRoutes from './modules/bot-bridge/bot-bridge.routes';
+import commissionRoutes from './modules/commissions/commissions.routes';
 import * as StickersController from './modules/admin/stickers.controller';
 import { searchRateLimiter, uploadRateLimiter } from './middleware/rateLimiters';
 import { createLogger } from './utils/logger';
@@ -73,6 +74,7 @@ router.use('/news', newsRoutes);
 router.use('/creators', creatorRoutes);
 router.use('/referrals', referralRoutes);
 router.use('/bot-bridge', botBridgeRoutes);
+router.use('/commissions', commissionRoutes);
 
 // ─── Standalone Routes ────────────────────────────────────────────
 

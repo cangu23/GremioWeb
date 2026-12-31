@@ -303,6 +303,7 @@ function HomeContent() {
     { icon: NavIcons.guilds, label: 'Gremios', href: '/guilds' },
     { icon: NavIcons.vtubers, label: 'VTubers', href: '/vtubers' },
     { icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><polyline points="6 1 3 4"/><polyline points="10 1 7 4"/><polyline points="14 1 11 4"/><polyline points="18 1 15 4"/></svg>, label: 'Streamers', href: '/streamers', color: '#22d3ee' },
+    { icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="#a78bfa"/><circle cx="17.5" cy="10.5" r=".5" fill="#a78bfa"/><circle cx="8.5" cy="7.5" r=".5" fill="#a78bfa"/><circle cx="6.5" cy="12.5" r=".5" fill="#a78bfa"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.92 0 1.5-.72 1.5-1.5 0-.4-.15-.78-.42-1.07-.27-.29-.43-.68-.43-1.08 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.97-4.48-9-10-9z"/></svg>, label: 'Comisiones', href: '/artists', color: '#a78bfa' },
     { icon: NavIcons.chat, label: 'Chat', href: '/chat' },
     { icon: NavIcons.shop, label: 'Observatorio Estelar', href: '/shop', color: 'var(--warm)' },
     { icon: NavIcons.leaderboard, label: 'Ranking', href: '/leaderboard' },
