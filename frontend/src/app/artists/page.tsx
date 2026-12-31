@@ -265,11 +265,11 @@ function ArtistsMarketplaceContent() {
 
                   {/* Body */}
                   <div style={{ padding: '0 16px 16px', flex: 1, display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: '10px', marginTop: '-26px' }}>
-                      <div style={{ borderRadius: '50%', border: '3px solid #12121e', overflow: 'hidden', background: '#12121e' }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', paddingTop: '10px' }}>
+                      <div style={{ borderRadius: '50%', border: '3px solid #12121e', overflow: 'hidden', background: '#12121e', marginTop: '-36px', position: 'relative', zIndex: 1, flexShrink: 0, lineHeight: 0 }}>
                         <UserAvatar src={artist.avatarUrl || undefined} alt={artist.displayName} size={52} />
                       </div>
-                      <div style={{ minWidth: 0, flex: 1, paddingBottom: '2px' }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800, fontSize: '1rem' }}>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {artist.displayName}

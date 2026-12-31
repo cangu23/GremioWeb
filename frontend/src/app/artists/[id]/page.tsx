@@ -207,12 +207,12 @@ function ArtistDetailContent() {
           }}
         />
         <div style={{ padding: '0 24px 24px' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'flex-end', marginTop: '-44px', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '16px', flexWrap: 'wrap' }}>
-              <div style={{ borderRadius: '50%', border: '4px solid #11111b', background: '#11111b', overflow: 'hidden' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'center', paddingTop: '14px', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
+              <div style={{ borderRadius: '50%', border: '4px solid #11111b', background: '#11111b', overflow: 'hidden', marginTop: '-58px', position: 'relative', zIndex: 1, flexShrink: 0, lineHeight: 0 }}>
                 <UserAvatar src={artist.avatarUrl || undefined} alt={artist.displayName} size={88} />
               </div>
-              <div style={{ paddingBottom: '4px' }}>
+              <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   <h1 style={{ fontSize: '1.65rem', fontWeight: 900, margin: 0 }}>{artist.displayName}</h1>
                   {artist.isVerified && (
@@ -231,7 +231,7 @@ function ArtistDetailContent() {
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingBottom: '4px' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               {isOwner ? (
                 <Link href="/artist-studio" className="btn" style={{ textDecoration: 'none' }}>⚙️ Editar mi estudio</Link>
               ) : (
